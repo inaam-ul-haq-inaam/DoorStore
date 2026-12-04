@@ -20,6 +20,8 @@ export type CustomerStackParamList = {
     deliveryFeePending?: boolean;
     latitude?: number;
     longitude?: number;
+    /** Cart ne resolve kiya hua store — checkout order par stamp karta hai */
+    storeId?: string;
   } | undefined;
   OrderSuccess: { orderId: string };
   CustomerChat: undefined;
@@ -31,10 +33,12 @@ export type AdminDrawerParamList = {
   AddProduct: undefined;
   EditProduct: { productId: string };
   Inventory: undefined;
+  Categories: undefined;
   OrdersList: { status: string };
   OrderDetail: { orderId: string };
   Inbox: undefined;
-  AdminChat: { customerId: string, customerName: string };
+  // Per-store chat thread: `storeId` chat doc id ka prefix hai (`{storeId}_{customerId}`).
+  AdminChat: { customerId: string, customerName: string, storeId?: string };
   DeliverySettings: undefined;
   AdminReviews: undefined;
   UsersList: undefined;

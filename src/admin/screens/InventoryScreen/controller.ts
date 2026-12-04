@@ -5,11 +5,7 @@ import firestore from '@react-native-firebase/firestore';
 import { firebaseDb, firebaseAuth } from '../../../services/firebase';
 import { AdminDrawerNavigationProp } from '../../../navigation/types';
 import { useAuth } from '../../../context/AuthContext';
-import { CATEGORY_OPTIONS } from '../EditProductScreen/controller';
-
-// Search/filter pill list — "All" ke saath wahi categories jo product
-// add/edit me use hoti hain (ek hi source of truth, drift nahi hoga).
-export const CATEGORY_FILTER_OPTIONS = ['All', ...CATEGORY_OPTIONS];
+import { useCategories } from '../../../hooks/useCategories';
 
 export interface InventoryItem {
   id: string;
@@ -21,15 +17,31 @@ export interface InventoryItem {
   unit: string;
   unit_quantity: string;
   category: string;
+  subcategory: string;
 }
 
 export const useInventoryController = () => {
   const navigation = useNavigation<AdminDrawerNavigationProp>();
   const { userProfile } = useAuth();
+  const { categories } = useCategories();
   const [products, setProducts] = useState<InventoryItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
+  const [selectedSub, setSelectedSub] = useState('All');
+
+  // Filter pills — Firestore categories se ("All" ke saath), same as portal.
+  const filterOptions = ['All', ...categories.map(c => c.name)];
+
+  // Selected category ki subcategories — sub filter row (portal jaisi).
+  const subsOfFilter =
+    categories.find(c => c.name === selectedCategory)?.subcategories ?? [];
+
+  // Category change pe sub filter reset.
+  const selectCategoryFilter = (option: string) => {
+    setSelectedCategory(option);
+    setSelectedSub('All');
+  };
 
   useEffect(() => {
     const user = firebaseAuth.currentUser;
@@ -60,6 +72,7 @@ export const useInventoryController = () => {
               unit: data.unit || 'Unit',
               unit_quantity: data.unit_quantity || '1',
               category: data.category || 'Vegetables',
+              subcategory: data.subcategory || '',
             };
           });
           setProducts(fetchedProducts);
@@ -85,9 +98,11 @@ export const useInventoryController = () => {
       const matchesSearch = query === '' || product.name.toLowerCase().includes(query);
       const matchesCategory =
         selectedCategory === 'All' || product.category === selectedCategory;
-      return matchesSearch && matchesCategory;
+      const matchesSub =
+        selectedSub === 'All' || (product.subcategory || '') === selectedSub;
+      return matchesSearch && matchesCategory && matchesSub;
     });
-  }, [products, searchQuery, selectedCategory]);
+  }, [products, searchQuery, selectedCategory, selectedSub]);
 
   const handleIncrement = async (id: string) => {
     try {
@@ -151,7 +166,11 @@ export const useInventoryController = () => {
     searchQuery,
     setSearchQuery,
     selectedCategory,
-    setSelectedCategory,
+    selectCategoryFilter,
+    filterOptions,
+    selectedSub,
+    setSelectedSub,
+    subsOfFilter,
     handleIncrement,
     handleDecrement,
     toggleStock,

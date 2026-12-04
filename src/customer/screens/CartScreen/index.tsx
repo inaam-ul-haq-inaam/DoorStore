@@ -20,6 +20,9 @@ export const CartScreen = () => {
     calculatingFee,
     deliveryFeePending,
     feeError,
+    feeErrorTitle,
+    canRetryFee,
+    storeName,
     distance,
     shopAddress,
     handleIncrease,
@@ -88,7 +91,7 @@ export const CartScreen = () => {
 
                 {shopAddress ? (
                   <View style={{ marginBottom: 12, backgroundColor: '#F0F9F4', padding: 12, borderRadius: 8 }}>
-                    <Text style={{ fontSize: 13, color: colors.textMain, fontWeight: 'bold' }}>Shop Location:</Text>
+                    <Text style={{ fontSize: 13, color: colors.textMain, fontWeight: 'bold' }}>{storeName || 'Shop Location'}</Text>
                     <Text style={{ fontSize: 13, color: colors.textMuted }}>{shopAddress}</Text>
                     <Text style={{ fontSize: 13, color: colors.primaryDark, marginTop: 4, fontWeight: '600' }}>
                       Distance from you: {distance.toFixed(2)} KM
@@ -98,7 +101,7 @@ export const CartScreen = () => {
 
                 {feeError ? (
                   <View style={{ backgroundColor: '#FEF2F2', padding: 12, borderRadius: 8, marginBottom: 12, borderWidth: 1, borderColor: '#FCA5A5' }}>
-                    <Text style={{ fontSize: 13, color: '#DC2626', fontWeight: 'bold' }}>⚠️ Slow Internet Connection</Text>
+                    <Text style={{ fontSize: 13, color: '#DC2626', fontWeight: 'bold' }}>⚠️ {feeErrorTitle}</Text>
                     <Text style={{ fontSize: 12, color: '#B91C1C', marginTop: 2 }}>{feeError}</Text>
                     <TouchableOpacity
                       onPress={retryFetchFee}
@@ -114,7 +117,7 @@ export const CartScreen = () => {
                   {calculatingFee ? (
                     <ActivityIndicator size="small" color={colors.primaryDark} />
                   ) : feeError ? (
-                    <Text style={[styles.receiptValue, { color: colors.danger }]}>Please check internet</Text>
+                    <Text style={[styles.receiptValue, { color: colors.danger }]}>{canRetryFee ? 'Please check internet' : 'Not available here'}</Text>
                   ) : deliveryFeePending ? (
                     <Text style={styles.receiptValue}>Shop will confirm</Text>
                   ) : (
@@ -156,8 +159,8 @@ export const CartScreen = () => {
                 onPress={handleCheckout}
                 disabled={calculatingFee}
               >
-                <Text style={styles.checkoutBtnText}>{feeError ? 'Retry' : 'Checkout'}</Text>
-                <Icon name={feeError ? 'refresh' : 'arrow-forward'} size={18} color="#FFF" />
+                <Text style={styles.checkoutBtnText}>{feeError ? (canRetryFee ? 'Retry' : 'Unavailable') : 'Checkout'}</Text>
+                <Icon name={feeError ? (canRetryFee ? 'refresh' : 'close-circle') : 'arrow-forward'} size={18} color="#FFF" />
               </TouchableOpacity>
             </View>
           </View>

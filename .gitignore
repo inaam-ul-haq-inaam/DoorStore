@@ -101,3 +101,6 @@ PLAY-RESET-INFO.txt
 play-reset-package/
 scan-node-modules.js
 order-notifier-daemon.js
+
+# Admin portal build output (built by Netlify/Vercel)
+admin-portal/dist/

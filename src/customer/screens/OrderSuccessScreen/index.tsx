@@ -12,6 +12,7 @@ export const OrderSuccessScreen = () => {
     orderId, 
     orderStatus,
     orderData,
+    storeDisplay,
     handleBackToHome, 
     handleTrackOrder, 
     isTrackModalVisible, 
@@ -163,8 +164,10 @@ export const OrderSuccessScreen = () => {
                 <Image source={require('../../../assets/logo.png')} style={styles.receiptLogo} resizeMode="contain" />
                 <Text style={styles.receiptBrand}>DOOR STORE</Text>
                 <Text style={styles.receiptSlogan}>Your fresh food partner</Text>
-                <Text style={styles.receiptStoreTitle}>CHUNG LAHORE</Text>
-                <Text style={styles.receiptContact}>WhatsApp: 03025769675</Text>
+                <Text style={styles.receiptStoreTitle}>{storeDisplay.title}</Text>
+                {!!storeDisplay.phone && (
+                  <Text style={styles.receiptContact}>WhatsApp: {storeDisplay.phone}</Text>
+                )}
               </View>
 
               <View style={styles.receiptDashedLine} />

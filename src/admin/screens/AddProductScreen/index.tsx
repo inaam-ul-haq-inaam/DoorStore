@@ -4,9 +4,9 @@ import { colors } from '../../../theme/colors';
 import { spacing } from '../../../theme/spacing';
 import { PrimaryButton } from '../../../components/PrimaryButton';
 import { useAddProductController } from './controller';
-import { CATEGORY_OPTIONS, unitsForCategory } from '../../../constants/productCategories';
+import { unitsForCategory } from '../../../constants/productCategories';
 
-export const AddProductScreen = () => {
+export const AddProductScreen = () => { 
   const { 
     name, setName, 
     description, setDescription,
@@ -14,7 +14,9 @@ export const AddProductScreen = () => {
     stock, setStock, 
     unit, setUnit,
     unitQuantity, setUnitQuantity,
-    category, setCategory,
+    category, selectCategory,
+    subcategory, setSubcategory, subsOfCategory,
+    categories,
     imageUri, handleImagePick, 
     loading, handleSaveProduct 
   } = useAddProductController();
@@ -60,28 +62,45 @@ export const AddProductScreen = () => {
       <View style={styles.inputGroup}>
         <Text style={styles.label}>Select Category</Text>
         <View style={styles.unitRow}>
-          {CATEGORY_OPTIONS.map((option) => (
+          {categories.map((option) => (
             <TouchableOpacity 
-              key={option}
+              key={option.id}
               style={[
                 styles.unitButton, 
-                category === option && styles.unitButtonActive
+                category === option.name && styles.unitButtonActive
               ]}
-              onPress={() => {
-                setCategory(option);
-                // Category badalne par unit reset karo (nayi category ki pehli unit)
-                const opts = unitsForCategory(option);
-                if (!opts.includes(unit)) setUnit(opts[0]);
-              }}
+              onPress={() => selectCategory(option.name)}
             >
               <Text style={[
                 styles.unitButtonText,
-                category === option && styles.unitButtonTextActive
-              ]}>{option}</Text>
+                category === option.name && styles.unitButtonTextActive
+              ]}>{option.name}</Text>
             </TouchableOpacity>
           ))}
         </View>
       </View>
+
+      {subsOfCategory.length > 0 && (
+        <View style={styles.inputGroup}>
+          <Text style={styles.label}>Select Subcategory</Text>
+          <View style={styles.unitRow}>
+            {[{ id: 'none', name: 'None' }, ...subsOfCategory].map((sub) => {
+              const isActive = sub.name === 'None' ? subcategory === '' : subcategory === sub.name;
+              return (
+                <TouchableOpacity
+                  key={sub.id}
+                  style={[styles.unitButton, isActive && styles.unitButtonActive]}
+                  onPress={() => setSubcategory(sub.name === 'None' ? '' : sub.name)}
+                >
+                  <Text style={[styles.unitButtonText, isActive && styles.unitButtonTextActive]}>
+                    {sub.name}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        </View>
+      )}
 
 
       <View style={styles.inputGroup}>

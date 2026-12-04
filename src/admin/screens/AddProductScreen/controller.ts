@@ -6,9 +6,12 @@ import { firebaseDb, firebaseAuth } from '../../../services/firebase';
 import { uploadImageToCloudinary } from '../../../services/cloudinary';
 import firestore from '@react-native-firebase/firestore';
 import { Alert } from 'react-native';
+import { useCategories } from '../../../hooks/useCategories';
+import { unitsForCategory } from '../../../constants/productCategories';
 
 export const useAddProductController = () => {
   const navigation = useNavigation<AdminDrawerNavigationProp>();
+  const { categories } = useCategories();
   const [name, setName] = useState('');
   const [price, setPrice] = useState('');
   const [stock, setStock] = useState('');
@@ -16,9 +19,22 @@ export const useAddProductController = () => {
   const [unitQuantity, setUnitQuantity] = useState('1');
   const [description, setDescription] = useState('');
   const [category, setCategory] = useState('Vegetables');
+  const [subcategory, setSubcategory] = useState('');
   const [imageUri, setImageUri] = useState<string | null>(null);
   const [imageBase64, setImageBase64] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  // Selected category ki subcategories (jaise portal ka sub dropdown).
+  const subsOfCategory =
+    categories.find(c => c.name === category)?.subcategories ?? [];
+
+  // Category change: unit reset + subcategory reset.
+  const selectCategory = (option: string) => {
+    setCategory(option);
+    setSubcategory('');
+    const opts = unitsForCategory(option);
+    if (!opts.includes(unit)) setUnit(opts[0]);
+  };
 
   const handleImagePick = () => {
     launchImageLibrary({ mediaType: 'photo', quality: 0.6, includeBase64: true }, (response) => {
@@ -62,6 +78,7 @@ export const useAddProductController = () => {
         unit: unit,
         unit_quantity: unitQuantity || '1',
         category: category,
+        subcategory: subcategory || '',
         image_url: downloadURL,
         shopkeeper_id: user.uid,
         in_stock: true,
@@ -90,6 +107,7 @@ export const useAddProductController = () => {
       setUnit('Kg');
       setUnitQuantity('1');
       setCategory('Vegetables');
+      setSubcategory('');
       setImageUri(null);
       setImageBase64(null);
 
@@ -102,5 +120,12 @@ export const useAddProductController = () => {
     }
   };
 
-  return { name, setName, description, setDescription, price, setPrice, stock, setStock, unit, setUnit, unitQuantity, setUnitQuantity, category, setCategory, imageUri, handleImagePick, loading, handleSaveProduct };
+  return {
+    name, setName, description, setDescription, price, setPrice, stock, setStock,
+    unit, setUnit, unitQuantity, setUnitQuantity,
+    category, selectCategory,
+    subcategory, setSubcategory, subsOfCategory,
+    categories,
+    imageUri, handleImagePick, loading, handleSaveProduct,
+  };
 };

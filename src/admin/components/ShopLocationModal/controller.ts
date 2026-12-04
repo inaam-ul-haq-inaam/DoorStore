@@ -4,7 +4,9 @@ import Geolocation from 'react-native-geolocation-service';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { firebaseDb, firebaseAuth } from '../../../services/firebase';
 import { writeDeliveryConfig } from '../../../services/deliveryConfig';
+import { updateStore } from '../../../services/stores';
 import { useShopLocationCache } from '../../../hooks/useShopLocationCache';
+import { useAdminStore } from '../../../hooks/useAdminStore';
 
 export const useShopLocationController = (isVisible: boolean, onClose: () => void, onSave?: (address: string) => void) => {
   const [address, setAddress] = useState('');
@@ -12,6 +14,7 @@ export const useShopLocationController = (isVisible: boolean, onClose: () => voi
   const [fetchingGpsLocation, setFetchingGpsLocation] = useState(false);
 
   const { shopLocation, updateLocation } = useShopLocationCache();
+  const { storeId } = useAdminStore();
 
   useEffect(() => {
     if (isVisible && shopLocation?.address) {
@@ -100,16 +103,25 @@ export const useShopLocationController = (isVisible: boolean, onClose: () => voi
 
           await updateLocation(locationData);
 
-          const user = firebaseAuth.currentUser;
-          if (user) {
-            await firebaseDb.collection('users').doc(user.uid).set({
-              shop_location: shopLocation
-            }, { merge: true });
-          }
+          if (storeId) {
+            // Multi-city: location usi store ke doc par jati hai (fee/routing
+            // wahi doc padhta hai).
+            await updateStore(storeId, {
+              address: address.trim(),
+              latitude,
+              longitude,
+            });
+          } else {
+            const user = firebaseAuth.currentUser;
+            if (user) {
+              await firebaseDb.collection('users').doc(user.uid).set({
+                shop_location: shopLocation
+              }, { merge: true });
+            }
 
-          // Customer app isi shared doc se shop location padhta hai
-          // (users doc customer ke liye readable nahi hai).
-          await writeDeliveryConfig({ shop_location: shopLocation });
+            // Legacy shared doc (sirf tab jab koi store assign nahi).
+            await writeDeliveryConfig({ shop_location: shopLocation });
+          }
 
           Alert.alert('Success', 'Shop location saved successfully!');
           if (onSave) onSave(address.trim());

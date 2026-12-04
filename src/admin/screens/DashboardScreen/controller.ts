@@ -3,13 +3,18 @@ import { AdminDrawerNavigationProp } from '../../../navigation/types';
 import { firebaseDb, firebaseAuth } from '../../../services/firebase';
 import { useStoreStatus } from '../../../hooks/useStoreStatus';
 import { useShopLocationCache } from '../../../hooks/useShopLocationCache';
+import { getStore, updateStore } from '../../../services/stores';
+import { useAdminStore } from '../../../hooks/useAdminStore';
 import { Alert } from 'react-native';
 import { useState, useEffect } from 'react';
 
 export const useAdminDashboardController = () => {
   const navigation = useNavigation<AdminDrawerNavigationProp>();
-  const { isStoreOpen, setIsStoreOpen } = useStoreStatus();
+  // Store-scoped admin: stats, chats aur status sirf apne store ke.
+  const { storeId } = useAdminStore();
+  const { isStoreOpen, setIsStoreOpen } = useStoreStatus(true, storeId);
   const { shopLocation, updateLocation } = useShopLocationCache();
+  const [storeAddress, setStoreAddress] = useState<string | null>(null);
   const [stats, setStats] = useState({
     incoming: 0,
     pending: 0,
@@ -20,9 +25,13 @@ export const useAdminDashboardController = () => {
   const [shopRating, setShopRating] = useState<string>('0.0');
   const [totalReviews, setTotalReviews] = useState(0);
 
-
   useEffect(() => {
-    const unsubscribeOrders = firebaseDb.collection('orders').onSnapshot(snapshot => {
+    // `store_id` na ho (owner/super admin) to poori collection — legacy behaviour.
+    const ordersQuery = storeId
+      ? firebaseDb.collection('orders').where('store_id', '==', storeId)
+      : firebaseDb.collection('orders');
+
+    const unsubscribeOrders = ordersQuery.onSnapshot(snapshot => {
       let incoming = 0;
       let pending = 0;
       let onDelivery = 0;
@@ -54,7 +63,11 @@ export const useAdminDashboardController = () => {
       setTotalReviews(ratedOrdersCount);
     });
 
-    const unsubscribeChats = firebaseDb.collection('chats').onSnapshot(snapshot => {
+    const chatsQuery = storeId
+      ? firebaseDb.collection('chats').where('store_id', '==', storeId)
+      : firebaseDb.collection('chats');
+
+    const unsubscribeChats = chatsQuery.onSnapshot(snapshot => {
       let count = 0;
       snapshot.forEach(doc => {
         if (doc.data().unreadByAdmin) count++;
@@ -66,15 +79,40 @@ export const useAdminDashboardController = () => {
       unsubscribeOrders();
       unsubscribeChats();
     };
-  }, []);
+  }, [storeId]);
+
+  // Dashboards par store ka apna address (store doc hi source of truth hai).
+  useEffect(() => {
+    if (!storeId) {
+      setStoreAddress(null);
+      return;
+    }
+
+    let cancelled = false;
+    getStore(storeId, { forceRefresh: true })
+      .then(store => {
+        if (!cancelled && store) setStoreAddress(store.address || store.city);
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [storeId]);
 
   const [isLocationModalVisible, setLocationModalVisible] = useState(false);
-  const shopAddress = shopLocation?.address || 'Set Location';
+  const shopAddress = storeAddress || shopLocation?.address || 'Set Location';
 
   const handleToggleStore = async (value: boolean) => {
     setIsStoreOpen(value);
     try {
-      await firebaseDb.collection('settings').doc('store_status').set({ is_open: value }, { merge: true });
+      if (storeId) {
+        // Multi-city: sirf apne store ka status badalta hai.
+        await updateStore(storeId, { is_open: value });
+      } else {
+        // Legacy single-store doc (Step 9 ke store picker tak).
+        await firebaseDb.collection('settings').doc('store_status').set({ is_open: value }, { merge: true });
+      }
     } catch (error) {
       console.error("Error toggling store status", error);
     }
@@ -92,12 +130,17 @@ export const useAdminDashboardController = () => {
     navigation.navigate('Inventory');
   };
 
+  const handleCategories = () => {
+    navigation.navigate('Categories');
+  };
+
   const handleSetLocation = () => {
     setLocationModalVisible(true);
   };
 
   const handleLocationSaved = async (newAddress: string) => {
     await updateLocation({ address: newAddress });
+    setStoreAddress(newAddress);
     setLocationModalVisible(false);
   };
 
@@ -149,6 +192,7 @@ export const useAdminDashboardController = () => {
     handleStatPress, 
     handleAddProduct, 
     handleManageInventory,
+    handleCategories,
     handleMessages,
     handleDeliverySettings,
     handleSetLocation,

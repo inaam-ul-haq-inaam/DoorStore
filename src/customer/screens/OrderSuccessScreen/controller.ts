@@ -6,6 +6,7 @@ import { useRef } from 'react';
 import { Platform, PermissionsAndroid, Alert } from 'react-native';
 import { captureRef } from 'react-native-view-shot';
 import { CameraRoll } from '@react-native-camera-roll/camera-roll';
+import { storeDisplayFromOrder } from '../../../services/storeDisplay';
 
 export const useOrderSuccessController = () => {
   const navigation = useNavigation<CustomerStackNavigationProp>();
@@ -17,6 +18,9 @@ export const useOrderSuccessController = () => {
   const [orderStatus, setOrderStatus] = useState('incoming');
   const [orderData, setOrderData] = useState<any>(null);
   const viewRef = useRef<any>(null);
+
+  // Receipt header us store ka jo order handle kar raha hai (stamped at checkout).
+  const storeDisplay = storeDisplayFromOrder(orderData);
 
   useEffect(() => {
     if (orderId === 'UNKNOWN') return;
@@ -95,6 +99,7 @@ export const useOrderSuccessController = () => {
     orderId,
     orderStatus,
     orderData,
+    storeDisplay,
     handleBackToHome,
     handleTrackOrder,
     isTrackModalVisible,

@@ -6,7 +6,6 @@ import { spacing } from '../../../theme/spacing';
 import {
   useInventoryController,
   InventoryItem,
-  CATEGORY_FILTER_OPTIONS,
 } from './controller';
 import { ScreenLoader } from '../../../components/ScreenLoader';
 
@@ -14,7 +13,9 @@ export const InventoryScreen = () => {
   const {
     products, filteredProducts, loading,
     searchQuery, setSearchQuery,
-    selectedCategory, setSelectedCategory,
+    selectedCategory, selectCategoryFilter,
+    filterOptions,
+    selectedSub, setSelectedSub, subsOfFilter,
     handleIncrement, handleDecrement, toggleStock, handleDelete, navigation,
   } = useInventoryController();
 
@@ -80,7 +81,8 @@ export const InventoryScreen = () => {
     </View>
   );
 
-  const hasActiveFilter = searchQuery.trim() !== '' || selectedCategory !== 'All';
+  const hasActiveFilter =
+    searchQuery.trim() !== '' || selectedCategory !== 'All' || selectedSub !== 'All';
 
   return (
     <View style={styles.container}>
@@ -114,13 +116,13 @@ export const InventoryScreen = () => {
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={styles.categoryRow}
             >
-              {CATEGORY_FILTER_OPTIONS.map((option) => {
+              {filterOptions.map((option) => {
                 const isActive = selectedCategory === option;
                 return (
                   <TouchableOpacity
                     key={option}
                     style={[styles.categoryPill, isActive && styles.categoryPillActive]}
-                    onPress={() => setSelectedCategory(option)}
+                    onPress={() => selectCategoryFilter(option)}
                   >
                     <Text
                       style={[
@@ -134,6 +136,34 @@ export const InventoryScreen = () => {
                 );
               })}
             </ScrollView>
+
+            {subsOfFilter.length > 0 && (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.categoryRow}
+              >
+                {['All', ...subsOfFilter.map(s => s.name)].map((option) => {
+                  const isActive = selectedSub === option;
+                  return (
+                    <TouchableOpacity
+                      key={option}
+                      style={[styles.subPill, isActive && styles.subPillActive]}
+                      onPress={() => setSelectedSub(option)}
+                    >
+                      <Text
+                        style={[
+                          styles.subPillText,
+                          isActive && styles.subPillTextActive,
+                        ]}
+                      >
+                        {option === 'All' ? 'All sub' : option}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+            )}
           </View>
 
           <FlatList
@@ -155,7 +185,7 @@ export const InventoryScreen = () => {
                   <TouchableOpacity
                     onPress={() => {
                       setSearchQuery('');
-                      setSelectedCategory('All');
+                      selectCategoryFilter('All');
                     }}
                   >
                     <Text style={styles.clearFilterText}>Clear filters</Text>
@@ -232,6 +262,26 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
   },
   categoryPillTextActive: {
+    color: colors.primaryDark,
+  },
+  subPill: {
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    borderRadius: 16,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  subPillActive: {
+    backgroundColor: '#E0F2F1',
+    borderColor: colors.primaryDark,
+  },
+  subPillText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.textMuted,
+  },
+  subPillTextActive: {
     color: colors.primaryDark,
   },
   noMatchContainer: {

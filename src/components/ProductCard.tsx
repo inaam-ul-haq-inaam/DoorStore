@@ -7,9 +7,11 @@ interface Props {
   item: Product;
   onAdd: (product: Product, pos: {x: number, y: number}) => void;
   onPress: (product: Product) => void;
+  /** Grid columns (responsive) — maxWidth isi hisab se set hota hai. */
+  columns?: number;
 }
 
-export const ProductCard: React.FC<Props> = ({ item, onAdd, onPress }) => {
+export const ProductCard: React.FC<Props> = ({ item, onAdd, onPress, columns }) => {
   const imageRef = useRef<View>(null);
 
   const handleAdd = () => {
@@ -20,7 +22,12 @@ export const ProductCard: React.FC<Props> = ({ item, onAdd, onPress }) => {
 
   return (
     <TouchableOpacity 
-      style={styles.card} 
+      style={[
+        styles.card,
+        columns && columns > 0
+          ? { maxWidth: `${100 / columns}%` as `${number}%` }
+          : null,
+      ]}
       activeOpacity={0.9} 
       onPress={() => onPress(item)}
     >

@@ -9,6 +9,7 @@ import { ScreenLoader } from '../../../components/ScreenLoader';
 import { EmptyState } from '../../../components/EmptyState';
 import { RatingModal } from '../../../components/RatingModal';
 import { formatOrderItemQuantity } from '../../../utils/itemQuantity';
+import { storeDisplayFromOrder } from '../../../services/storeDisplay';
 
 export const OrdersScreen = () => {
   const { 
@@ -264,6 +265,7 @@ export const OrdersScreen = () => {
               const numericDeliveryFee = typeof deliveryFee === 'number' ? deliveryFee : 0;
               const subtotal = deliveryFee === 'Pending' ? totalAmount : Math.max(0, totalAmount - numericDeliveryFee);
               const formatCurrency = (value: number) => `Rs.${value.toLocaleString('en-PK')}`;
+              const storeDisplay = storeDisplayFromOrder(receiptOrder);
               const createdAt = receiptOrder.created_at ? new Date(receiptOrder.created_at) : null;
               const receiptDate = createdAt && !Number.isNaN(createdAt.getTime())
                 ? createdAt.toLocaleString('en-GB', {
@@ -279,8 +281,10 @@ export const OrdersScreen = () => {
                       <Image source={require('../../../assets/logo.png')} style={styles.receiptLogo} resizeMode="contain" />
                       <Text style={styles.receiptBrand}>DOOR STORE</Text>
                       <Text style={styles.receiptSlogan}>Your fresh food partner</Text>
-                      <Text style={styles.receiptStoreTitle}>CHUNG LAHORE</Text>
-                      <Text style={styles.receiptContact}>WhatsApp: 03025769675</Text>
+                      <Text style={styles.receiptStoreTitle}>{storeDisplay.title}</Text>
+                      {!!storeDisplay.phone && (
+                        <Text style={styles.receiptContact}>WhatsApp: {storeDisplay.phone}</Text>
+                      )}
                     </View>
 
                     <View style={styles.receiptDashedLine} />

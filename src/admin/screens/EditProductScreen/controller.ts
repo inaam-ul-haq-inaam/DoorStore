@@ -7,6 +7,7 @@ import { firebaseDb } from '../../../services/firebase';
 import { uploadImageToCloudinary } from '../../../services/cloudinary';
 import { Alert } from 'react-native';
 import { CATEGORY_OPTIONS, unitsForCategory } from '../../../constants/productCategories';
+import { useCategories } from '../../../hooks/useCategories';
 
 // Backwards-compatible re-exports: InventoryScreen CATEGORY_OPTIONS yahan se uthata hai.
 export { CATEGORY_OPTIONS };
@@ -18,6 +19,7 @@ export const useEditProductController = () => {
   const navigation = useNavigation<AdminDrawerNavigationProp>();
   const route = useRoute<RouteProp<EditProductRoute, 'EditProduct'>>();
   const productId = route.params?.productId;
+  const { categories } = useCategories();
 
   const [loadingProduct, setLoadingProduct] = useState(true);
   const [name, setName] = useState('');
@@ -27,9 +29,22 @@ export const useEditProductController = () => {
   const [unitQuantity, setUnitQuantity] = useState('1');
   const [description, setDescription] = useState('');
   const [category, setCategory] = useState('Vegetables');
+  const [subcategory, setSubcategory] = useState('');
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [imageBase64, setImageBase64] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  // Selected category ki subcategories (portal jaisa sub dropdown).
+  const subsOfCategory =
+    categories.find(c => c.name === category)?.subcategories ?? [];
+
+  // Category change: unit reset + subcategory reset.
+  const selectCategory = (option: string) => {
+    setCategory(option);
+    setSubcategory('');
+    const opts = unitsForCategory(option);
+    if (!opts.includes(unit)) setUnit(opts[0]);
+  };
 
   useEffect(() => {
     if (!productId) {
@@ -53,6 +68,7 @@ export const useEditProductController = () => {
             setUnit(prev => (prev === 'Kg' ? data?.unit || 'Kg' : prev));
             setUnitQuantity(prev => (prev === '1' ? String(data?.unit_quantity ?? '1') : prev));
             setCategory(prev => (prev === 'Vegetables' ? data?.category || 'Vegetables' : prev));
+            setSubcategory(prev => prev || data?.subcategory || '');
             setDescription(prev => prev || data?.description || '');
             setImageUrl(prev => prev || data?.image_url || null);
           } else {
@@ -103,6 +119,7 @@ export const useEditProductController = () => {
         unit,
         unit_quantity: unitQuantity || '1',
         category,
+        subcategory: subcategory || '',
         updated_at: new Date().toISOString(),
       };
 
@@ -144,7 +161,9 @@ export const useEditProductController = () => {
     stock, setStock,
     unit, setUnit,
     unitQuantity, setUnitQuantity,
-    category, setCategory,
+    category, selectCategory,
+    subcategory, setSubcategory, subsOfCategory,
+    categories,
     description, setDescription,
     imageUrl, handleImagePick,
     saving, handleSaveChanges,

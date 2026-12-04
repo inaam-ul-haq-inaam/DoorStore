@@ -1,86 +1,66 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useNavigation } from '@react-navigation/native';
 import { CustomerStackNavigationProp } from '../../../navigation/types';
 import { useCart } from '../../../context/CartContext';
 import { PermissionsAndroid, Platform, Alert } from 'react-native';
 import Geolocation from 'react-native-geolocation-service';
-import { readDeliveryConfig } from '../../../services/deliveryConfig';
-import { calculateDistance } from '../../../utils/distanceUtils';
+import { resolveDelivery } from '../../../services/deliveryRouting';
 
-const ORS_API_KEY = 'eyJvcmciOiI1YjNjZTM1OTc4NTExMTAwMDFjZjYyNDgiLCJpZCI6IjE4OTE1ZTE5ZTQ5NzQxYjc5MWNhZDI0NjMxNjUyNGM1IiwiaCI6Im11cm11cjY0In0=';
+const ERROR_TITLE_INTERNET = 'Slow Internet Connection';
+const ERROR_TITLE_UNAVAILABLE = 'Delivery Not Available';
+
+const requestLocationPermission = async () => {
+  if (Platform.OS === 'android') {
+    const granted = await PermissionsAndroid.request(
+      PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION,
+      {
+        title: 'Location Permission',
+        message: 'We need your location to calculate the delivery fee.',
+        buttonNeutral: 'Ask Me Later',
+        buttonNegative: 'Cancel',
+        buttonPositive: 'OK',
+      },
+    );
+    return granted === PermissionsAndroid.RESULTS.GRANTED;
+  }
+  return true;
+};
 
 export const useCartController = () => {
   const navigation = useNavigation<CustomerStackNavigationProp>();
-  const { 
-    cartItems, 
-    subTotal, 
-    increaseQuantity: handleIncrease, 
-    decreaseQuantity: handleDecrease 
+  const {
+    cartItems,
+    subTotal,
+    increaseQuantity: handleIncrease,
+    decreaseQuantity: handleDecrease,
   } = useCart();
 
   const [calculatingFee, setCalculatingFee] = useState(true);
   const [dynamicDeliveryFee, setDynamicDeliveryFee] = useState(0);
   const [distance, setDistance] = useState(0);
   const [shopAddress, setShopAddress] = useState('');
+  const [storeId, setStoreId] = useState<string | null>(null);
+  const [storeName, setStoreName] = useState('');
   const [feeError, setFeeError] = useState<string | null>(null);
+  const [feeErrorTitle, setFeeErrorTitle] = useState(ERROR_TITLE_INTERNET);
+  const [canRetryFee, setCanRetryFee] = useState(true);
   const [userCoords, setUserCoords] = useState<{ latitude: number; longitude: number } | null>(null);
 
-  const requestLocationPermission = async () => {
-    if (Platform.OS === 'android') {
-      const granted = await PermissionsAndroid.request(
-        PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION,
-        {
-          title: 'Location Permission',
-          message: 'We need your location to calculate the delivery fee.',
-          buttonNeutral: 'Ask Me Later',
-          buttonNegative: 'Cancel',
-          buttonPositive: 'OK',
-        }
-      );
-      return granted === PermissionsAndroid.RESULTS.GRANTED;
-    }
-    return true;
-  };
-
-  const fetchWithTimeout = (url: string, timeoutMs = 8000) => {
-    return Promise.race([
-      fetch(url),
-      new Promise<Response>((_, reject) =>
-        setTimeout(() => reject(new Error('Slow or weak internet connection.')), timeoutMs)
-      ),
-    ]);
-  };
-
-  const calculateFee = async (isMounted = true) => {
+  const calculateFee = useCallback(async (isMounted = true) => {
     setCalculatingFee(true);
     setFeeError(null);
+    setFeeErrorTitle(ERROR_TITLE_INTERNET);
+    setCanRetryFee(true);
+    setStoreId(null);
+    setStoreName('');
 
     try {
-      const config = await readDeliveryConfig();
-      const shopLocation = config.shopLocation;
-      const deliverySettings = config.settings || { base_fee: 0, per_km_fee: 0 };
-
-      if (shopLocation?.address && isMounted) {
-        setShopAddress(shopLocation.address);
-      }
-
-      const baseFee = Number(deliverySettings.base_fee) || 0;
-      const perKm = Number(deliverySettings.per_km_fee) || 0;
-
-      if (!shopLocation) {
-        if (isMounted) {
-          setFeeError('Could not load shop delivery settings. Please check your internet connection.');
-          setDynamicDeliveryFee(0);
-          setCalculatingFee(false);
-        }
-        return;
-      }
-
       const hasPermission = await requestLocationPermission();
       if (!hasPermission) {
         if (isMounted) {
           Alert.alert('Permission Required', 'Location permission is required to calculate accurate delivery charges.');
           setFeeError('Location permission denied. Cannot calculate distance.');
+          setCanRetryFee(false);
           setDynamicDeliveryFee(0);
           setCalculatingFee(false);
         }
@@ -94,66 +74,65 @@ export const useCartController = () => {
           setUserCoords({ latitude, longitude });
 
           try {
-            const startStr = `${shopLocation.longitude},${shopLocation.latitude}`;
-            const endStr = `${longitude},${latitude}`;
-
-            let distKm = 0;
-            try {
-              const response = await fetchWithTimeout(
-                `https://api.openrouteservice.org/v2/directions/driving-car?api_key=${ORS_API_KEY}&start=${startStr}&end=${endStr}`
-              );
-              if (response.ok) {
-                const data = await response.json();
-                if (data.features && data.features.length > 0) {
-                  const distMeters = data.features[0].properties.summary.distance;
-                  distKm = distMeters / 1000;
-                }
-              } else {
-                distKm = calculateDistance(latitude, longitude, shopLocation.latitude, shopLocation.longitude);
-              }
-            } catch (orsError: any) {
-              console.warn('ORS fetch failed, falling back to straight-line:', orsError.message);
-              distKm = calculateDistance(latitude, longitude, shopLocation.latitude, shopLocation.longitude);
-            }
-
+            const resolution = await resolveDelivery(latitude, longitude);
             if (!isMounted) return;
-            if (distKm <= 0 && calculateDistance(latitude, longitude, shopLocation.latitude, shopLocation.longitude) > 0) {
-              distKm = calculateDistance(latitude, longitude, shopLocation.latitude, shopLocation.longitude);
-            }
 
-            setDistance(distKm);
-            const calculatedFee = baseFee + (distKm * perKm);
-            setDynamicDeliveryFee(Math.round(calculatedFee));
-            setFeeError(null);
-            setCalculatingFee(false);
+            if (resolution.status === 'ok') {
+              setDistance(resolution.distanceKm);
+              setDynamicDeliveryFee(resolution.deliveryFee);
+              setShopAddress(resolution.shopAddress || '');
+              setStoreId(resolution.store?.id ?? null);
+              setStoreName(resolution.store?.name ?? '');
+              setFeeError(null);
+            } else if (resolution.status === 'out_of_area') {
+              const nearest = resolution.nearest;
+              setDynamicDeliveryFee(0);
+              setDistance(nearest?.distanceKm ?? 0);
+              setShopAddress(nearest?.store.address ?? '');
+              setStoreName(nearest?.store.name ?? '');
+              setFeeErrorTitle(ERROR_TITLE_UNAVAILABLE);
+              setCanRetryFee(false);
+              setFeeError(
+                nearest
+                  ? `Aap ka address ${nearest.store.city} store se ${nearest.distanceKm.toFixed(
+                      1,
+                    )} km door hai. Delivery limit ${nearest.store.radius_km} km hai — is address par order nahi ho sakta.`
+                  : 'Is address par hum abhi deliver nahi karte.',
+              );
+            } else {
+              setDynamicDeliveryFee(0);
+              setFeeError(resolution.message);
+            }
           } catch (error: any) {
-            console.error("Error calculating dynamic delivery fee", error);
+            console.error('Error calculating dynamic delivery fee', error);
             if (isMounted) {
               setFeeError('Slow internet: Could not calculate delivery charges. Please check your internet connection.');
               setDynamicDeliveryFee(0);
-              setCalculatingFee(false);
             }
+          } finally {
+            if (isMounted) setCalculatingFee(false);
           }
         },
         (error) => {
-          console.error("GPS error", error);
+          console.error('GPS error', error);
           if (isMounted) {
             setFeeError('Could not get your location. Please turn on GPS and check internet.');
+            setCanRetryFee(true);
             setDynamicDeliveryFee(0);
             setCalculatingFee(false);
           }
         },
-        { enableHighAccuracy: true, timeout: 15000, maximumAge: 10000 }
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 10000 },
       );
     } catch (err: any) {
-      console.error("readDeliveryConfig failed", err);
+      console.error('resolveDelivery failed', err);
       if (isMounted) {
-        setFeeError('Slow internet: Could not fetch shop delivery settings.');
+        setFeeError('Slow internet: Could not fetch delivery settings.');
         setDynamicDeliveryFee(0);
         setCalculatingFee(false);
       }
     }
-  };
+  }, []);
 
   useEffect(() => {
     let isMounted = true;
@@ -164,10 +143,14 @@ export const useCartController = () => {
       setCalculatingFee(false);
       setDynamicDeliveryFee(0);
       setFeeError(null);
+      setStoreId(null);
+      setStoreName('');
     }
 
-    return () => { isMounted = false; };
-  }, [cartItems.length]);
+    return () => {
+      isMounted = false;
+    };
+  }, [cartItems.length, calculateFee]);
 
   const retryFetchFee = () => {
     calculateFee(true);
@@ -181,12 +164,16 @@ export const useCartController = () => {
 
     if (feeError) {
       Alert.alert(
-        'Please Check Your Internet',
-        'Delivery charges could not be calculated due to slow or weak internet. Please check your internet connection and tap Retry.',
-        [
-          { text: 'Cancel', style: 'cancel' },
-          { text: 'Retry', onPress: retryFetchFee },
-        ]
+        feeErrorTitle,
+        canRetryFee
+          ? 'Delivery charges could not be calculated due to slow or weak internet. Please check your internet connection and tap Retry.'
+          : feeError,
+        canRetryFee
+          ? [
+              { text: 'Cancel', style: 'cancel' },
+              { text: 'Retry', onPress: retryFetchFee },
+            ]
+          : [{ text: 'OK' }],
       );
       return;
     }
@@ -197,6 +184,7 @@ export const useCartController = () => {
       deliveryFeePending,
       latitude: userCoords?.latitude,
       longitude: userCoords?.longitude,
+      storeId: storeId ?? undefined,
     });
   };
 
@@ -209,7 +197,8 @@ export const useCartController = () => {
   };
 
   const grandTotal = subTotal + dynamicDeliveryFee;
-  const deliveryFeePending = !calculatingFee && cartItems.length > 0 && dynamicDeliveryFee <= 0 && !feeError;
+  const deliveryFeePending =
+    !calculatingFee && cartItems.length > 0 && dynamicDeliveryFee <= 0 && !feeError;
 
   return {
     cartItems,
@@ -219,8 +208,12 @@ export const useCartController = () => {
     calculatingFee,
     deliveryFeePending,
     feeError,
+    feeErrorTitle,
+    canRetryFee,
     distance,
     shopAddress,
+    storeId,
+    storeName,
     handleIncrease,
     handleDecrease,
     handleCheckout,

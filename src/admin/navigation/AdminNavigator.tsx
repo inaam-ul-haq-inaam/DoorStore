@@ -5,6 +5,7 @@ import { colors } from '../../theme/colors';
 
 import { AdminDashboardScreen } from '../screens/DashboardScreen';
 import { InventoryScreen } from '../screens/InventoryScreen';
+import { CategoriesScreen } from '../screens/CategoriesScreen';
 import { AddProductScreen } from '../screens/AddProductScreen';
 import { EditProductScreen } from '../screens/EditProductScreen';
 import { OrderDetailsScreen } from '../screens/OrderDetailsScreen';
@@ -55,6 +56,16 @@ export const AdminNavigator = () => {
           title: 'Inventory',
           drawerIcon: ({ color, size }) => (
             <Icon name="layers" size={size} color={color} />
+          ),
+        }}
+      />
+      <Drawer.Screen 
+        name="Categories" 
+        component={CategoriesScreen} 
+        options={{
+          title: 'Categories',
+          drawerIcon: ({ color, size }) => (
+            <Icon name="pricetags-outline" size={size} color={color} />
           ),
         }}
       />

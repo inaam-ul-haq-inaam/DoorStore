@@ -95,17 +95,51 @@ service cloud.firestore {
     }
 
     // ============================================
-    // chats — chatId customer ka UID hai
+    // chats — multi-city per-store threads
+    //
+    // Doc id: `{storeId}_{customerUid}` (e.g. `lahore_AbC123xyz`), taake ek
+    // buyer ki Lahore aur Peshawar chats bilkul alag rahen.
+    // Purane single-store docs (`{customerUid}`) bhi owner ke liye chalte hain.
     // ============================================
     match /chats/{chatId} {
-      // Customer apna chat; staff sab chats
+      // Chat ka malik customer — naya (`store_uid`) ya legacy (`uid`) id.
+      function isChatOwner() {
+        return request.auth.uid == chatId
+          || chatId.matches('^[A-Za-z0-9_-]+_' + request.auth.uid + '$');
+      }
+
+      // Logged-in staff ka store (`null` = owner/super admin → sab stores).
+      function staffStoreId() {
+        return get(/databases/$(database)/documents/users/$(request.auth.uid))
+          .data.get('store_id', null);
+      }
+
+      // Staff sirf apne store ki chat; owner sab. Legacy (bina prefix) doc par
+      // store-scoped staff ko access nahi — warna purani shared thread khol jati.
+      function isChatStaff() {
+        return isStaff()
+          && (staffStoreId() == null
+              || chatId.matches('^' + staffStoreId() + '_.*$'));
+      }
+
       allow read, write: if isLoggedIn()
-        && (request.auth.uid == chatId || isStaff());
+        && (isChatOwner() || isChatStaff());
 
       match /messages/{messageId} {
         allow read, write: if isLoggedIn()
-          && (request.auth.uid == chatId || isStaff());
+          && (isChatOwner() || isChatStaff());
       }
+    }
+
+    // ============================================
+    // stores — multi-city branches (location + delivery + open status)
+    // Buyer ko delivery fee calculate karne ke liye store config chahiye,
+    // is liye read sab logged-in users ke liye khula hai. Write abhi staff
+    // ke liye hai; Step 9 me isay store-scoped kiya jayega.
+    // ============================================
+    match /stores/{storeId} {
+      allow read: if isLoggedIn();
+      allow write: if isStaff();
     }
 
     // ============================================

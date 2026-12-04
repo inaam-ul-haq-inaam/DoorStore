@@ -12,6 +12,8 @@ import RNPrint from 'react-native-print';
 import { doorStoreLogoBase64 } from '../../../assets/logoBase64';
 import { notifyBuyerOfStatusChange } from '../../../services/buyerNotification';
 import { formatOrderItemQuantity } from '../../../utils/itemQuantity';
+import { storeDisplayFromOrder } from '../../../services/storeDisplay';
+import { useAdminStore } from '../../../hooks/useAdminStore';
 
 type OrdersScreenRouteProp = RouteProp<AdminDrawerParamList, 'OrdersList'>;
 
@@ -27,6 +29,10 @@ export interface Order {
   distance_km?: number;
   delivery_fee?: number | 'Pending';
   customer_id?: string;
+  store_id?: string;
+  store_name?: string;
+  store_city?: string;
+  store_phone?: string | null;
 }
 
 export const useOrdersController = () => {
@@ -36,8 +42,14 @@ export const useOrdersController = () => {
   const { shopLocation } = useShopLocationCache();
   const shopAddress = shopLocation?.address || '';
 
+  // Store-scoped admin ko sirf apni city ke orders milte hain.
+  const { storeId } = useAdminStore();
+
   const { orders, loading } = useOrdersFetch<Order>({
-    filters: [{ field: 'status', operator: '==', value: status }],
+    filters: [
+      ...(storeId ? [{ field: 'store_id', operator: '==', value: storeId }] : []),
+      { field: 'status', operator: '==', value: status },
+    ],
   });
 
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
@@ -237,8 +249,10 @@ export const useOrdersController = () => {
         .replace(/'/g, '&#39;');
 
     const logoData = `data:image/png;base64,${doorStoreLogoBase64}`;
-    const storePhone = '03025769675';
-    const storeTitle = 'CHUNG LAHORE';
+    // Bill header us store ka jis par order aya (Peshawar order par Lahore na chhape).
+    const storeDisplay = storeDisplayFromOrder(selectedOrder);
+    const storeTitle = storeDisplay.title;
+    const storePhone = storeDisplay.phone;
 
     const itemsMarkup = (selectedOrder.items || [])
       .map((item) => {
@@ -449,7 +463,7 @@ export const useOrdersController = () => {
               <h1>Door Store</h1>
               <div class="tagline">Your fresh food partner</div>
               <div class="storeTitle">${escapeHtml(storeTitle)}</div>
-              <div class="whatsApp">WhatsApp: ${escapeHtml(storePhone)}</div>
+              ${storePhone ? `<div class="whatsApp">WhatsApp: ${escapeHtml(storePhone)}</div>` : ''}
             </div>
 
             <div class="divider"></div>

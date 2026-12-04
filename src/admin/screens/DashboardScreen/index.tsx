@@ -26,6 +26,7 @@ export const AdminDashboardScreen = () => {
     handleStatPress, 
     handleAddProduct, 
     handleManageInventory,
+    handleCategories,
     handleMessages,
     handleDeliverySettings,
     handleSetLocation,
@@ -114,6 +115,11 @@ export const AdminDashboardScreen = () => {
           <TouchableOpacity style={styles.actionButton} onPress={handleManageInventory}>
             <Icon name="cube-outline" size={24} color={colors.surface} />
             <Text style={[styles.actionButtonText, { marginTop: 8 }]}>Inventory</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity style={styles.actionButton} onPress={handleCategories}>
+            <Icon name="pricetags-outline" size={24} color={colors.surface} />
+            <Text style={[styles.actionButtonText, { marginTop: 8 }]}>Categories</Text>
           </TouchableOpacity>
 
           <TouchableOpacity style={styles.actionButton} onPress={handleDeliverySettings}>

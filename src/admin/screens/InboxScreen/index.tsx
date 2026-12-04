@@ -28,7 +28,7 @@ export const InboxScreen = () => {
     return (
       <TouchableOpacity
         style={styles.chatRow}
-        onPress={() => openChat(item.customerId, item.customerName)}
+        onPress={() => openChat(item)}
         activeOpacity={0.7}
       >
         <View style={{ marginRight: 14 }}>
@@ -67,7 +67,7 @@ export const InboxScreen = () => {
       ) : (
         <FlatList
           data={chats}
-          keyExtractor={item => item.customerId}
+          keyExtractor={item => item.chatId}
           renderItem={renderItem}
           contentContainerStyle={styles.list}
           ItemSeparatorComponent={() => <View style={styles.separator} />}

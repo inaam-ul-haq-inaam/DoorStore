@@ -28,7 +28,6 @@ export const CheckoutScreen = () => {
     fullName,
     setFullName,
     address,
-    setAddress,
     handleAddressTextChange,
     isSubmitting,
     isBillModalVisible,
@@ -37,6 +36,8 @@ export const CheckoutScreen = () => {
     deliveryFee,
     deliveryFeePending,
     recalculating,
+    serviceError,
+    storeName,
     calculationError,
     retryRecalculate,
     deliveryLat,
@@ -122,6 +123,20 @@ export const CheckoutScreen = () => {
           </View>
         </View>
 
+        {storeName ? (
+          <Text style={{ fontSize: 12, color: colors.textMuted, marginTop: 8 }}>
+            Delivering from: {storeName}
+          </Text>
+        ) : null}
+
+        {/* Address service area se bahar — order block */}
+        {serviceError && (
+          <View style={localStyles.errorCard}>
+            <Text style={localStyles.errorTitle}>📍 Delivery Not Available</Text>
+            <Text style={localStyles.errorMessage}>{serviceError}</Text>
+          </View>
+        )}
+
         {/* Delivery fee recalculation indicator */}
         {recalculating && (
           <View style={localStyles.recalcRow}>
@@ -158,7 +173,7 @@ export const CheckoutScreen = () => {
               : !deliveryLat
               ? "Select Address to Continue"
               : calculationError
-              ? "Check Internet & Retry"
+              ? (serviceError ? "Delivery Not Available" : "Check Internet & Retry")
               : "Place Order"
           }
           onPress={handlePlaceOrderClick}

@@ -7,13 +7,12 @@ import { useCart } from '../../../context/CartContext';
 import { useCustomerProfileCache } from '../../../hooks/useCustomerProfileCache';
 import { useAuth } from '../../../context/AuthContext';
 import { normalizePhone } from '../../../utils/phoneUtils';
-import { readDeliveryConfig } from '../../../services/deliveryConfig';
-import { calculateDistance } from '../../../utils/distanceUtils';
 import { notifyStaffOfNewOrder } from '../../../services/orderNotification';
+import { resolveDelivery } from '../../../services/deliveryRouting';
+import { saveLastStoreId } from '../../../services/lastStore';
+import { getStore, Store } from '../../../services/stores';
 import { Alert, PermissionsAndroid, Platform } from 'react-native';
 import Geolocation from 'react-native-geolocation-service';
-
-const ORS_API_KEY = 'eyJvcmciOiI1YjNjZTM1OTc4NTExMTAwMDFjZjYyNDgiLCJpZCI6IjE4OTE1ZTE5ZTQ5NzQxYjc5MWNhZDI0NjMxNjUyNGM1IiwiaCI6Im11cm11cjY0In0=';
 
 export const useCheckoutController = () => {
   const navigation = useNavigation<CustomerStackNavigationProp>();
@@ -27,6 +26,12 @@ export const useCheckoutController = () => {
   const [deliveryFeePending, setDeliveryFeePending] = useState(route.params?.deliveryFeePending ?? false);
   const [recalculating, setRecalculating] = useState(false);
   const [calculationError, setCalculationError] = useState<string | null>(null);
+  const [serviceError, setServiceError] = useState<string | null>(null);
+
+  // Order kis store par jayega — Cart se aaya storeId (cached), ya address
+  // select karne par resolve hota hai. `null` sirf legacy mode me allowed hai.
+  const [store, setStore] = useState<Store | null>(null);
+  const [legacyMode, setLegacyMode] = useState(false);
 
   const [fullName, setFullName] = useState('');
   const [address, setAddress] = useState('');
@@ -55,18 +60,24 @@ export const useCheckoutController = () => {
     }
   }, [profile, route.params?.latitude, route.params?.longitude]);
 
-  const fetchWithTimeout = (url: string, timeoutMs = 8000) => {
-    return Promise.race([
-      fetch(url),
-      new Promise<Response>((_, reject) =>
-        setTimeout(() => reject(new Error('Slow or weak internet connection.')), timeoutMs)
-      ),
-    ]);
-  };
+  // Cart ne store resolve kar liya tha — cached doc se stamping ke liye utha lo.
+  useEffect(() => {
+    const storeId = route.params?.storeId;
+    if (!storeId) return;
+    let cancelled = false;
+    getStore(storeId).then((resolved) => {
+      if (cancelled || !resolved) return;
+      setStore(resolved);
+      void saveLastStoreId(resolved.id);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [route.params?.storeId]);
 
   /**
-   * Recalculate delivery fee when user selects an address from the
-   * LocationAutocomplete dropdown — coordinates are now accurate.
+   * Address select hone par: nearest deliverable store dhundo, us store ki
+   * config se fee calculate karo, aur store na mile to order block karo.
    */
   const handleLocationSelect = useCallback(async (lat: number, lng: number, formattedAddress: string) => {
     setAddress(formattedAddress);
@@ -75,69 +86,61 @@ export const useCheckoutController = () => {
     setLastSelectedLocation({ lat, lng, address: formattedAddress });
     setRecalculating(true);
     setCalculationError(null);
+    setServiceError(null);
 
     try {
-      const config = await readDeliveryConfig();
-      const shopLocation = config.shopLocation;
-      const deliverySettings = config.settings || { base_fee: 0, per_km_fee: 0 };
-      const baseFee = Number(deliverySettings.base_fee) || 0;
-      const perKm = Number(deliverySettings.per_km_fee) || 0;
+      const resolution = await resolveDelivery(lat, lng);
 
-      if (!shopLocation) {
-        setDeliveryLat(null);
-        setDeliveryLng(null);
-        setDeliveryFee(0);
-        setCalculationError('Could not load shop delivery settings. Please check your internet connection.');
-        setRecalculating(false);
-        Alert.alert(
-          'Please Check Your Internet',
-          'Could not calculate delivery charges due to slow or weak internet. Please check your connection and try again.'
-        );
+      if (resolution.status === 'ok') {
+        setDistance(resolution.distanceKm);
+        setDeliveryFee(resolution.deliveryFee);
+        setDeliveryFeePending(false);
+        setStore(resolution.store);
+        if (resolution.store) void saveLastStoreId(resolution.store.id);
+        setLegacyMode(resolution.store === null);
+        setCalculationError(null);
+        setServiceError(null);
         return;
       }
 
-      let distKm = 0;
-      try {
-        const startStr = `${shopLocation.longitude},${shopLocation.latitude}`;
-        const endStr = `${lng},${lat}`;
-        const response = await fetchWithTimeout(
-          `https://api.openrouteservice.org/v2/directions/driving-car?api_key=${ORS_API_KEY}&start=${startStr}&end=${endStr}`
-        );
-        if (response.ok) {
-          const data = await response.json();
-          if (data.features?.length > 0) {
-            distKm = data.features[0].properties.summary.distance / 1000;
-          }
-        } else {
-          distKm = calculateDistance(lat, lng, shopLocation.latitude, shopLocation.longitude);
-        }
-      } catch (orsErr: any) {
-        console.warn('ORS fetch failed, using straight-line fallback:', orsErr.message);
-        distKm = calculateDistance(lat, lng, shopLocation.latitude, shopLocation.longitude);
+      if (resolution.status === 'out_of_area') {
+        const nearest = resolution.nearest;
+        setStore(null);
+        setLegacyMode(false);
+        setDeliveryFee(0);
+        setDeliveryFeePending(false);
+        setDistance(nearest?.distanceKm ?? 0);
+
+        const message = nearest
+          ? `Aap ka address ${nearest.store.city} store se ${nearest.distanceKm.toFixed(
+              1,
+            )} km door hai, magar hamari delivery limit ${nearest.store.radius_km} km hai. Is address par order nahi ho sakta.`
+          : 'Is address par hum abhi deliver nahi karte.';
+
+        setServiceError(message);
+        Alert.alert('Delivery Not Available', message);
+        return;
       }
 
-      if (distKm <= 0 && calculateDistance(lat, lng, shopLocation.latitude, shopLocation.longitude) > 0) {
-        distKm = calculateDistance(lat, lng, shopLocation.latitude, shopLocation.longitude);
-      }
-
-      if (distKm <= 0) {
-        throw new Error('Distance calculation failed. Please check your internet connection.');
-      }
-
-      const calculatedFee = baseFee + (distKm * perKm);
-      setDistance(distKm);
-      setDeliveryFee(Math.round(calculatedFee));
+      // status === 'error'
+      setStore(null);
+      setLegacyMode(false);
+      setDeliveryFee(0);
       setDeliveryFeePending(false);
-      setCalculationError(null);
+      setServiceError(null);
+      setCalculationError(resolution.message);
+      Alert.alert('Please Check Your Internet', resolution.message);
     } catch (error: any) {
       console.error('Error recalculating delivery fee:', error);
-      setDeliveryLat(null);
-      setDeliveryLng(null);
+      setStore(null);
+      setLegacyMode(false);
       setDeliveryFee(0);
-      setCalculationError('Slow internet: Could not calculate delivery charges. Please check your internet connection and re-select your address.');
+      setCalculationError(
+        'Slow internet: Could not calculate delivery charges. Please check your internet connection and re-select your address.',
+      );
       Alert.alert(
         'Please Check Your Internet',
-        'Could not calculate delivery charges due to slow or weak internet. Please check your internet connection and tap on your address to try again.'
+        'Could not calculate delivery charges due to slow or weak internet. Please check your internet connection and tap on your address to try again.',
       );
     } finally {
       setRecalculating(false);
@@ -150,6 +153,9 @@ export const useCheckoutController = () => {
     setDeliveryLat(null);
     setDeliveryLng(null);
     setCalculationError(null);
+    setServiceError(null);
+    setStore(null);
+    setLegacyMode(false);
   };
 
   const retryRecalculate = () => {
@@ -175,7 +181,7 @@ export const useCheckoutController = () => {
           buttonNeutral: 'Ask Me Later',
           buttonNegative: 'Cancel',
           buttonPositive: 'OK',
-        }
+        },
       );
       if (granted !== PermissionsAndroid.RESULTS.GRANTED) {
         Alert.alert('Permission Denied', 'Location permission is required to detect your location automatically.');
@@ -189,11 +195,11 @@ export const useCheckoutController = () => {
         const { latitude, longitude } = pos.coords;
         try {
           const res = await fetch(
-            `https://api.geoapify.com/v1/geocode/reverse?lat=${latitude}&lon=${longitude}&apiKey=a0d829d050494d49b5bc7d3aff706447&format=json`
+            `https://api.geoapify.com/v1/geocode/reverse?lat=${latitude}&lon=${longitude}&apiKey=a0d829d050494d49b5bc7d3aff706447&format=json`,
           );
           let detectedAddress = 'Current Location, Pakistan';
           if (res.ok) {
-            const data = await res.json();
+            const data: any = await res.json();
             const first = data.results && data.results[0];
             if (first) {
               const parts = [
@@ -221,7 +227,7 @@ export const useCheckoutController = () => {
         setFetchingGps(false);
         Alert.alert('GPS Error', 'Could not detect your location. Please ensure Location/GPS is turned ON in your device settings.');
       },
-      { enableHighAccuracy: true, timeout: 15000, maximumAge: 10000 }
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 10000 },
     );
   };
 
@@ -242,13 +248,19 @@ export const useCheckoutController = () => {
     if (!deliveryLat || !deliveryLng) {
       Alert.alert(
         'Address Selection Required',
-        'Please search and select your complete delivery address from the suggestions so that accurate delivery charges can be applied.'
+        'Please search and select your complete delivery address from the suggestions so that accurate delivery charges can be applied.',
       );
       return;
     }
 
     if (recalculating) {
       Alert.alert('Please Wait', 'Delivery charges are being calculated...');
+      return;
+    }
+
+    // Address kisi active store ke service area se bahar — order block.
+    if (serviceError) {
+      Alert.alert('Delivery Not Available', serviceError);
       return;
     }
 
@@ -259,8 +271,15 @@ export const useCheckoutController = () => {
         [
           { text: 'Cancel', style: 'cancel' },
           { text: 'Retry', onPress: retryRecalculate },
-        ]
+        ],
       );
+      return;
+    }
+
+    // Store resolve nahi hua (aur legacy mode bhi nahi) — order par store_id
+    // stamp nahi ho sakta, is liye address dobara select karwao.
+    if (!store && !legacyMode) {
+      Alert.alert('Address Selection Required', 'Please select your delivery address again so we can route your order to the right store.');
       return;
     }
 
@@ -282,6 +301,19 @@ export const useCheckoutController = () => {
     const user = firebaseAuth.currentUser;
     if (!user) return;
 
+    // Defence in depth — modal khula reh gaya ho to bhi undeliverable order na jaye.
+    if (serviceError) {
+      setBillModalVisible(false);
+      Alert.alert('Delivery Not Available', serviceError);
+      return;
+    }
+
+    if (!store && !legacyMode) {
+      setBillModalVisible(false);
+      Alert.alert('Address Selection Required', 'Please select your delivery address again so we can route your order to the right store.');
+      return;
+    }
+
     setIsSubmitting(true);
 
     try {
@@ -299,10 +331,20 @@ export const useCheckoutController = () => {
         totalAmount: grandTotal,
         delivery_fee: deliveryFee,
         distance_km: distance,
-        status: 'incoming', 
-        created_at: new Date().toISOString(), 
+        status: 'incoming',
+        created_at: new Date().toISOString(),
         payment_method: 'COD',
-        is_rated: false
+        is_rated: false,
+        // Order routing: kis store/city ka order hai (Step 5+ admin scoping
+        // aur Step 6 per-store notifications isi par depend karte hain).
+        ...(store
+          ? {
+              store_id: store.id,
+              store_name: store.name,
+              store_city: store.city,
+              store_phone: store.phone || store.whatsapp || null,
+            }
+          : {}),
       };
 
       const newOrderRef = firebaseDb.collection('orders').doc();
@@ -314,16 +356,15 @@ export const useCheckoutController = () => {
 
       await Promise.race([firestorePromise, timeoutPromise]);
 
-      // Order save ho chuka — staff (admin/shopkeeper) devices ko push
-      // bhejo (DoorStore backend via Vercel). Fire-and-forget: notification
-      // network delay order success screen ko kabhi block nahi karega.
-      notifyStaffOfNewOrder(newOrderRef.id);
+      // Order save ho chuka — sirf USI store ke staff (admin/shopkeeper)
+      // devices ko push bhejo (DoorStore backend via Vercel). Fire-and-forget:
+      // notification network delay order success screen ko block nahi karega.
+      notifyStaffOfNewOrder(newOrderRef.id, store?.id);
 
       clearCart();
       setBillModalVisible(false);
       setIsSubmitting(false);
       navigation.navigate('OrderSuccess', { orderId: newOrderRef.id });
-
     } catch (error: any) {
       console.error('Order placement error:', error);
       Alert.alert('Error', error.message || 'Failed to place order. Please check your internet and try again.');
@@ -341,7 +382,7 @@ export const useCheckoutController = () => {
   return {
     fullName,
     setFullName,
-    phone: '', 
+    phone: '',
     setPhone: () => {},
     address,
     setAddress,
@@ -358,6 +399,9 @@ export const useCheckoutController = () => {
     deliveryFeePending,
     recalculating,
     calculationError,
+    serviceError,
+    store,
+    storeName: store?.name ?? '',
     retryRecalculate,
     deliveryLat,
     deliveryLng,

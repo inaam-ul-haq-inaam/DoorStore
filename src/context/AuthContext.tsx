@@ -6,6 +6,8 @@ interface UserProfile {
   full_name?: string;
   phone?: string;
   role?: string;
+  /** Admin/shopkeeper ka store slug (`lahore`, `peshawar`); null = owner/super admin */
+  store_id?: string | null;
 }
 
 interface AuthContextType {

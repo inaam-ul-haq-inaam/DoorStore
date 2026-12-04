@@ -7,6 +7,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useStoreStatus } from '../../../hooks/useStoreStatus';
 import { Alert, PermissionsAndroid, Platform } from 'react-native';
 import Geolocation from 'react-native-geolocation-service';
+import { subscribeToCategories, CategoryDef, DEFAULT_CATEGORIES, FALLBACK_IMAGES } from '../../../services/categories';
+import { getNearestStore, Store } from '../../../services/stores';
+import { saveLastStoreId } from '../../../services/lastStore';
 
 export interface Product {
   id: string;
@@ -19,6 +22,7 @@ export interface Product {
   unit_quantity?: string | number;
   description?: string;
   category?: string;
+  subcategory?: string;
   rating?: number;
   rating_count?: number;
 }
@@ -28,19 +32,23 @@ export const useHomeController = () => {
   const { addToCart } = useCart();
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
-  const { isStoreOpen } = useStoreStatus(true);
+  // Buyer ka store delivery address se resolve hota hai (multi-city). Resolve
+  // hone tak legacy single-store status/phone chalta hai.
+  const [activeStore, setActiveStore] = useState<Store | null>(null);
+  const { isStoreOpen } = useStoreStatus(true, activeStore?.id ?? null);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
 
-  const categories = [
-    { id: 'cat_1', name: 'All', imageUrl: 'https://images.unsplash.com/photo-1543168256-418811576931?w=200&q=80&auto=format&fit=crop' },
-    { id: 'cat_2', name: 'Vegetables', imageUrl: 'https://images.unsplash.com/photo-1597362925123-77861d3fbac7?w=200&q=80&auto=format&fit=crop' },
-    { id: 'cat_3', name: 'Fruits', imageUrl: 'https://images.unsplash.com/photo-1619566636858-adf3ef46400b?w=200&q=80&auto=format&fit=crop' },
-    { id: 'cat_4', name: 'Meat', imageUrl: 'https://images.unsplash.com/photo-1607623814075-e51df1bdc82f?w=200&q=80&auto=format&fit=crop' },
-    { id: 'cat_5', name: 'Grocery Items', imageUrl: 'https://images.unsplash.com/photo-1542838132-92c53300491e?w=200&q=80&auto=format&fit=crop' },
-    { id: 'cat_6', name: 'Spices & Masala', imageUrl: 'https://images.unsplash.com/photo-1596040033229-a9821ebd058d?w=200&q=80&auto=format&fit=crop' },
-    { id: 'cat_7', name: 'Washing & Cleaning', imageUrl: 'https://images.unsplash.com/photo-1581578731548-c64695cc6952?w=200&q=80&auto=format&fit=crop' },
+  // Dynamic categories: "All" chip + Firestore settings/categories se aayi
+  // main categories (fallback: DEFAULT_CATEGORIES jab tak doc load na ho).
+  const ALL_ID = 'cat_all';
+  const [mainCategories, setMainCategories] = useState<CategoryDef[]>(DEFAULT_CATEGORIES);
+  const [selectedCategoryId, setSelectedCategoryId] = useState(ALL_ID);
+  const [selectedSubName, setSelectedSubName] = useState<string>('All');
+
+  const categories: CategoryDef[] = [
+    { id: ALL_ID, name: 'All', image_url: FALLBACK_IMAGES[ALL_ID] },
+    ...mainCategories,
   ];
-  const [selectedCategoryId, setSelectedCategoryId] = useState(categories[0].id);
 
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -57,11 +65,19 @@ export const useHomeController = () => {
   const [shopRating, setShopRating] = useState<number | null>(null);
   const [ratingLoading, setRatingLoading] = useState(false);
 
-  const [shopPhoneNumber, setShopPhoneNumber] = useState<string | null>('03025769675');
+  // Phone: resolved store ka number pehle, warna legacy shop_info/contact.
+  const [storePhoneNumber, setStorePhoneNumber] = useState<string | null>(null);
+  const [legacyShopPhone, setLegacyShopPhone] = useState<string | null>(null);
+  const shopPhoneNumber = storePhoneNumber || legacyShopPhone;
 
   const [fetchingGpsLocation, setFetchingGpsLocation] = useState(false);
 
   useEffect(() => {
+    // Dynamic categories — settings/categories live snapshot.
+    const unsubscribeCategories = subscribeToCategories(
+      cats => setMainCategories(cats),
+      error => console.warn('categories snapshot error', error),
+    );
 
     const loadLocation = async () => {
       try {
@@ -81,7 +97,7 @@ export const useHomeController = () => {
     firebaseDb.collection('shop_info').doc('contact').get().then(doc => {
       if (doc.exists()) {
         const data = doc.data();
-        if (data?.phone) setShopPhoneNumber(data.phone);
+        if (data?.phone) setLegacyShopPhone(data.phone);
       }
     }).catch(() => {});
 
@@ -103,6 +119,7 @@ export const useHomeController = () => {
               unit_quantity: data.unit_quantity || '1',
               description: data.description || '',
               category: data.category || 'Vegetables',
+              subcategory: data.subcategory || '',
               rating: typeof data.rating === 'number' ? data.rating : 0,
               rating_count: typeof data.rating_count === 'number' ? data.rating_count : 0,
               in_stock: data.in_stock !== false,
@@ -162,11 +179,34 @@ export const useHomeController = () => {
       });
 
     return () => {
+      unsubscribeCategories();
       unsubscribeProducts();
       unsubscribeOrders();
       unsubscribeAllOrders();
     };
   }, []);
+
+  // Delivery address select hone par us area ka store resolve karo — phone,
+  // open/close status sab us store ke doc se aate hain.
+  useEffect(() => {
+    if (!deliveryCoords) return;
+    let cancelled = false;
+
+    getNearestStore(deliveryCoords.lat, deliveryCoords.lng)
+      .then((match) => {
+        if (cancelled || !match) return;
+        setActiveStore(match.store);
+        // Chat threads per-store hain — buyer ka store yaad rakho.
+        void saveLastStoreId(match.store.id);
+        const phone = match.store.phone || match.store.whatsapp;
+        if (phone) setStorePhoneNumber(phone);
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [deliveryCoords]);
 
   const handleSaveLocation = async () => {
     if (tempLocation.trim()) {
@@ -230,6 +270,16 @@ export const useHomeController = () => {
   };
 
   const activeCategory = categories.find(c => c.id === selectedCategoryId);
+  const activeSubs: CategoryDef[] =
+    activeCategory && activeCategory.name !== 'All'
+      ? activeCategory.subcategories ?? []
+      : [];
+
+  // Main category change pe sub selection reset ho jaye.
+  const selectCategory = (id: string) => {
+    setSelectedCategoryId(id);
+    setSelectedSubName('All');
+  };
 
   const handleUseGpsLocation = async () => {
     try {
@@ -339,6 +389,7 @@ export const useHomeController = () => {
 
   const filteredProducts = products
     .filter(p => activeCategory?.name === 'All' || p.category === activeCategory?.name)
+    .filter(p => activeSubs.length === 0 || selectedSubName === 'All' || (p.subcategory ?? '') === selectedSubName)
     .filter(p => searchQuery.trim() === '' || p.name.toLowerCase().includes(searchQuery.toLowerCase()));
 
   return {
@@ -361,6 +412,10 @@ export const useHomeController = () => {
     handleLogout,
     selectedCategoryId,
     setSelectedCategoryId,
+    selectCategory,
+    selectedSubName,
+    setSelectedSubName,
+    activeSubs,
     activeCategory,
     searchQuery,
     setSearchQuery,

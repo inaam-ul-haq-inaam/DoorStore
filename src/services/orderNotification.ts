@@ -4,15 +4,18 @@
  * (`doorstore-backend/`, deployed on Vercel).
  *
  * Flow:
- * 1. Buyer places an order (CheckoutScreen) → yahan fire-and-forget call hoti hai.
- * 2. Staff device tokens `users/{uid}.fcm_tokens` me store hote hain, lekin
- *    Firestore rules buyers ko doosre users ke docs padhne se rokte hain —
- *    is liye `notifications.ts` in tokens ka readable mirror
- *    `/settings/admin_fcm_tokens` par maintain karta hai (logged-in user
- *    ke liye readable).
- * 3. Ye helper mirror doc se tokens uthata hai aur har token ke liye backend
- *    par POST karta hai. Backend firebase-admin se FCM bhejta hai — token tap
- *    par app `AdminApp > OrderDetail` kholti hai (data.orderId).
+ * 1. Buyer places an order (CheckoutScreen) → yahan fire-and-forget call hoti hai,
+ *    order ke `store_id` ke saath.
+ * 2. Staff device tokens per-store mirror docs me hote hain (Firestore rules
+ *    buyers ko doosre users ke docs padhne se rokte hain, is liye
+ *    `notifications.ts` readable mirror maintain karta hai):
+ *      - `settings/staff_tokens_{storeId}` → usi store ke staff devices
+ *      - `settings/admin_fcm_tokens`       → sirf store-less staff (owner/super
+ *                                            admin), har city ka order
+ * 3. Ye helper sirf order ke store ka doc (+ owner doc) padhta hai aur har
+ *    token ke liye backend par POST karta hai. Is liye Peshawar ka order
+ *    Lahore admin ke phone par nahi jata. Backend firebase-admin se FCM bhejta
+ *    hai — token tap par app `AdminApp > OrderDetail` kholti hai (data.orderId).
  *
  * API URL root `.env` ke `ORDER_NOTIFY_API_URL` se aata hai (local dev:
  * http://localhost:3000/api/send-notification — deploy ke baad Vercel URL
@@ -26,8 +29,9 @@ import { ORDER_NOTIFY_API_URL, NOTIFICATION_SECRET } from '@env';
 export const ORDER_NOTIFICATION_TITLE = 'New Order Received!';
 export const ORDER_NOTIFICATION_BODY = 'A buyer just placed a new order.';
 
-/** Staff tokens ka shared mirror doc (notifications.ts isse sync karta hai). */
-const STAFF_TOKEN_DOC_PATH = 'settings/admin_fcm_tokens';
+/** Legacy all-store doc — sirf store-less staff (owner/super admin) ke tokens. */
+const LEGACY_STAFF_TOKEN_DOC_PATH = 'settings/admin_fcm_tokens';
+const STORE_TOKEN_DOC_PREFIX = 'settings/staff_tokens_';
 
 const REQUEST_TIMEOUT_MS = 8000;
 
@@ -38,6 +42,11 @@ const withTimeout = <T>(task: Promise<T>, ms: number): Promise<T> =>
       setTimeout(() => reject(new Error('Notification request timed out.')), ms),
     ),
   ]);
+
+const normalizeStoreId = (value: unknown): string | null =>
+  typeof value === 'string' && value.trim() && /^[a-zA-Z0-9_-]+$/.test(value.trim())
+    ? value.trim()
+    : null;
 
 /** Ek device token ke liye backend call. Reject hone par upar warn hota hai. */
 async function postForToken(token: string, orderId: string): Promise<void> {
@@ -67,12 +76,27 @@ async function postForToken(token: string, orderId: string): Promise<void> {
   }
 }
 
+async function readTokens(path: string): Promise<string[]> {
+  try {
+    const snapshot = await firestore().doc(path).get();
+    const stored = snapshot.data()?.fcm_tokens;
+    return Array.isArray(stored)
+      ? stored.filter((t): t is string => typeof t === 'string' && t.length > 0)
+      : [];
+  } catch (error) {
+    console.warn(`[order-notify] could not read ${path}:`, (error as Error)?.message || error);
+    return [];
+  }
+}
+
 /**
- * OrderFirestore me save hone ke baad call karo. YE FUNCTION KABHI THROW NAHI
- * KARTA aur await karne ki zaroorat nahi — notification fail hona order flow
- * ko kabhi block ya break nahi karna chahiye.
+ * OrderFirestore me save hone ke baad call karo (`storeId` = order ka store).
+ * YE FUNCTION KABHI THROW NAHI KARTA aur await karne ki zaroorat nahi —
+ * notification fail hona order flow ko kabhi block ya break nahi karna chahiye.
+ *
+ * `storeId` na do (legacy order) to sirf owner/all-store tokens par jata hai.
  */
-export function notifyStaffOfNewOrder(orderId: string): void {
+export function notifyStaffOfNewOrder(orderId: string, storeId?: string | null): void {
   (async () => {
     if (!ORDER_NOTIFY_API_URL) {
       console.warn('[order-notify] ORDER_NOTIFY_API_URL is not set in .env, skipping notification');
@@ -80,14 +104,16 @@ export function notifyStaffOfNewOrder(orderId: string): void {
     }
 
     try {
-      const snapshot = await firestore().doc(STAFF_TOKEN_DOC_PATH).get();
-      const stored = snapshot.data()?.fcm_tokens;
-      const tokens: string[] = Array.isArray(stored)
-        ? stored.filter((t): t is string => typeof t === 'string' && t.length > 0)
-        : [];
+      const id = normalizeStoreId(storeId);
+      const paths = id
+        ? [`${STORE_TOKEN_DOC_PREFIX}${id}`, LEGACY_STAFF_TOKEN_DOC_PATH]
+        : [LEGACY_STAFF_TOKEN_DOC_PATH];
+
+      const tokenLists = await Promise.all(paths.map(readTokens));
+      const tokens = Array.from(new Set(tokenLists.flat()));
 
       if (tokens.length === 0) {
-        console.log('[order-notify] no staff tokens registered, skipping notification');
+        console.log('[order-notify] no staff tokens registered for this store, skipping notification');
         return;
       }
 
@@ -96,7 +122,9 @@ export function notifyStaffOfNewOrder(orderId: string): void {
       );
 
       const sent = results.filter((r) => r.status === 'fulfilled').length;
-      console.log(`[order-notify] order ${orderId}: ${sent}/${results.length} notification(s) sent`);
+      console.log(
+        `[order-notify] order ${orderId} (store: ${id || 'all'}): ${sent}/${results.length} notification(s) sent`,
+      );
 
       results.forEach((result) => {
         if (result.status === 'rejected') {

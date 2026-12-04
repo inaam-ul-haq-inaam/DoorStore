@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useNavigation } from '@react-navigation/native';
 import { AdminDrawerNavigationProp } from '../../../navigation/types';
 import { firebaseDb } from '../../../services/firebase';
+import { useAdminStore } from '../../../hooks/useAdminStore';
 
 export interface ReviewOrder {
   id: string;
@@ -13,12 +14,18 @@ export interface ReviewOrder {
 
 export const useAdminReviewsController = () => {
   const navigation = useNavigation<AdminDrawerNavigationProp>();
+  // Reviews bhi order ke store tak scoped — Lahore admin Peshawar ki reviews
+  // apni rating me include nahi karta.
+  const { storeId } = useAdminStore();
   const [reviews, setReviews] = useState<ReviewOrder[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const unsubscribe = firebaseDb.collection('orders')
-      .where('is_rated', '==', true)
+    const query = storeId
+      ? firebaseDb.collection('orders').where('store_id', '==', storeId).where('is_rated', '==', true)
+      : firebaseDb.collection('orders').where('is_rated', '==', true);
+
+    const unsubscribe = query
       .onSnapshot(snapshot => {
         const fetched: ReviewOrder[] = [];
         snapshot.forEach(doc => {
@@ -42,7 +49,7 @@ export const useAdminReviewsController = () => {
       });
 
     return () => unsubscribe();
-  }, []);
+  }, [storeId]);
 
   const handleGoBack = () => {
     navigation.goBack();

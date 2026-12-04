@@ -1,0 +1,73 @@
+{
+  "_readme": [
+    "NOTE: live docs already created on 2026-12-04 via scripts/seed-stores.js — ye file sirf shape/backup reference hai.",
+    "Naya project ya console se manual entry karni ho to collection 'stores' → documents: lahore, peshawar.",
+    "Har document ka id hi storeId hai (orders.store_id / users.store_id isi se match karega).",
+    "LAHORE: latitude/longitude/address/phone/delivery ki values settings/delivery + shop_info/contact se copy karo —",
+    "yahan placeholder hain, warna live orders ka distance aur fee galat calculate hoga.",
+    "PESHAWAR: sab values placeholder hain — client se confirm karke update karo.",
+    "Field names src/services/stores.ts ke StoreDoc se match karte hain, tabhi app inhe padh payegi.",
+    "active=false karne se store buyer app aur nearest-store routing se hat jata hai (doc delete mat karo)."
+  ],
+  "collection": "stores",
+  "documents": [
+    {
+      "id": "lahore",
+      "data": {
+        "name": "DoorStore Lahore",
+        "city": "Lahore",
+        "address": "Jubilee Town, Chung, Raiwind Tehsil",
+        "latitude": 31.4262527,
+        "longitude": 74.1786325,
+        "phone": "03025769675",
+        "whatsapp": "03025769675",
+        "is_open": true,
+        "active": true,
+        "radius_km": 15,
+        "delivery": {
+          "base_fee": 0,
+          "per_km_fee": 15
+        },
+        "opening_hours": {
+          "mon": "09:00-23:00",
+          "tue": "09:00-23:00",
+          "wed": "09:00-23:00",
+          "thu": "09:00-23:00",
+          "fri": "09:00-23:00",
+          "sat": "09:00-23:00",
+          "sun": "09:00-23:00"
+        },
+        "updated_at": "2026-12-04T00:00:00.000Z"
+      }
+    },
+    {
+      "id": "peshawar",
+      "data": {
+        "name": "DoorStore Peshawar",
+        "city": "Peshawar",
+        "address": "University Road, Peshawar",
+        "latitude": 34.0151,
+        "longitude": 71.5249,
+        "phone": "03000000000",
+        "whatsapp": "03000000000",
+        "is_open": true,
+        "active": true,
+        "radius_km": 12,
+        "delivery": {
+          "base_fee": 100,
+          "per_km_fee": 40
+        },
+        "opening_hours": {
+          "mon": "09:00-23:00",
+          "tue": "09:00-23:00",
+          "wed": "09:00-23:00",
+          "thu": "09:00-23:00",
+          "fri": "09:00-23:00",
+          "sat": "09:00-23:00",
+          "sun": "09:00-23:00"
+        },
+        "updated_at": "2026-12-04T00:00:00.000Z"
+      }
+    }
+  ]
+}

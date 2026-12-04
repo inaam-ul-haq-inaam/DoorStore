@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, FlatList, StatusBar, Image, TextInput, TouchableOpacity, Animated, Easing, Modal, StyleSheet, ScrollView, Dimensions, KeyboardAvoidingView, Platform } from 'react-native';
+import { View, Text, FlatList, StatusBar, Image, TextInput, TouchableOpacity, Animated, Easing, Modal, StyleSheet, ScrollView, Dimensions, KeyboardAvoidingView, Platform, useWindowDimensions, Linking, Alert } from 'react-native';
 import Icon from 'react-native-vector-icons/Ionicons';
 import { useHomeController, Product } from './controller';
 import { styles } from './styles';
@@ -17,6 +17,26 @@ import { ScreenLoader } from '../../../components/ScreenLoader';
 import { EmptyState } from '../../../components/EmptyState';
 import { RatingModal } from '../../../components/RatingModal';
 import { LocationAutocomplete } from '../../../components/LocationAutocomplete';
+
+/**
+ * Circle chip ki image — load fail ho to icon fallback (khaali circle nahi).
+ */
+const CircleImage: React.FC<{ uri?: string; fallbackIcon: string }> = ({ uri, fallbackIcon }) => {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => { setFailed(false); }, [uri]);
+  if (!uri || failed) {
+    return <Icon name={fallbackIcon} size={24} color={colors.primary} />;
+  }
+  return (
+    <View style={{ width: '100%', height: '100%', borderRadius: 28, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' }}>
+      <Image
+        source={{ uri }}
+        style={{ width: '100%', height: '100%', resizeMode: 'cover' }}
+        onError={() => setFailed(true)}
+      />
+    </View>
+  );
+};
 
 export const HomeScreen = () => {
   const { 
@@ -36,7 +56,10 @@ export const HomeScreen = () => {
     closeProductDetails, 
     categories,
     selectedCategoryId,
-    setSelectedCategoryId,
+    selectCategory,
+    selectedSubName,
+    setSelectedSubName,
+    activeSubs,
     activeCategory,
     searchQuery,
     setSearchQuery,
@@ -57,6 +80,9 @@ export const HomeScreen = () => {
   const { userProfile } = useAuth();
   const insets = useSafeAreaInsets();
   const tabBarHeight = useBottomTabBarHeight();
+  const { width: windowWidth } = useWindowDimensions();
+  // Responsive grid: choti screen pe 3, tablet/wide pe 4-5 columns.
+  const gridColumns = windowWidth >= 768 ? 5 : windowWidth >= 480 ? 4 : 3;
   const navigation = useNavigation<CustomerStackNavigationProp>();
   const { cartItems } = useCart();
   const cartCount = cartItems.reduce((sum, item) => sum + item.quantity, 0);
@@ -165,7 +191,13 @@ export const HomeScreen = () => {
 
             <TouchableOpacity
               style={[styles.bellButton, { marginLeft: 12 }]}
-              onPress={() => { const { Linking } = require('react-native'); Linking.openURL(`tel:${shopPhoneNumber || '03025769675'}`); }}
+              onPress={() => {
+                if (!shopPhoneNumber) {
+                  Alert.alert('Contact unavailable', 'Delivery store ka number abhi load nahi hua. Please try again.');
+                  return;
+                }
+                Linking.openURL(`tel:${shopPhoneNumber}`);
+              }}
             >
               <Icon name="call-outline" size={26} color={colors.surface} />
             </TouchableOpacity>
@@ -215,7 +247,7 @@ export const HomeScreen = () => {
             return (
               <TouchableOpacity 
                 key={cat.id} 
-                onPress={() => setSelectedCategoryId(cat.id)}
+                onPress={() => selectCategory(cat.id)}
                 style={{ alignItems: 'center' }}
               >
                 <View style={[
@@ -236,11 +268,14 @@ export const HomeScreen = () => {
                 ]}>
 
                   <View style={{ width: '100%', height: '100%', borderRadius: 28, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' }}>
-                    <Image source={{ uri: cat.imageUrl }} style={{ width: '100%', height: '100%', resizeMode: 'cover' }} />
+                    <CircleImage
+                      uri={cat.image_url}
+                      fallbackIcon={cat.name === 'All' ? 'grid-outline' : 'image-outline'}
+                    />
                   </View>
                 </View>
-                <Text style={[
-                  { color: colors.textMuted, fontSize: 11, fontWeight: '600' },
+                <Text numberOfLines={1} style={[
+                  { color: colors.textMuted, fontSize: 11, fontWeight: '600', maxWidth: 72, textAlign: 'center' },
                   isSelected && { color: '#004d40', fontWeight: 'bold', textDecorationLine: 'underline' }
                 ]}>
                   {cat.name}
@@ -251,10 +286,60 @@ export const HomeScreen = () => {
         </ScrollView>
       </View>
 
+      {activeCategory?.name !== 'All' && activeSubs.length > 0 && (
+        <View style={{ paddingVertical: 2 }}>
+          <Text style={{ fontSize: 13, fontWeight: 'bold', color: colors.primaryDark, paddingHorizontal: 12, marginBottom: 4 }}>
+            {activeCategory?.name}
+          </Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 8, gap: 14, paddingBottom: 4 }}>
+            {[{ id: 'sub_all', name: 'All' }, ...activeSubs].map((sub) => {
+              const isSelected = selectedSubName === sub.name;
+              return (
+                <TouchableOpacity
+                  key={sub.id}
+                  onPress={() => setSelectedSubName(sub.name)}
+                  style={{ alignItems: 'center', maxWidth: 76 }}
+                >
+                  <View style={[
+                    {
+                      width: 56,
+                      height: 56,
+                      borderRadius: 28,
+                      backgroundColor: '#F3F4F6',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      marginBottom: 5,
+                    },
+                    isSelected ? { borderWidth: 2, borderColor: '#004d40', padding: 4 } : { borderWidth: 0 }
+                  ]}>
+                    <View style={{ width: '100%', height: '100%', borderRadius: 28, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' }}>
+                      <CircleImage
+                        uri={sub.image_url}
+                        fallbackIcon={sub.name === 'All' ? 'apps-outline' : 'image-outline'}
+                      />
+                    </View>
+                  </View>
+                  <Text numberOfLines={2} style={[
+                    { color: colors.textMuted, fontSize: 10, fontWeight: '600', textAlign: 'center' },
+                    isSelected && { color: '#004d40', fontWeight: 'bold' }
+                  ]}>
+                    {sub.name}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
+        </View>
+      )}
+
       <Text style={styles.sectionTitle}>
         {searchQuery.trim()
           ? `Results for "${searchQuery}"`
-          : activeCategory?.name === 'All' ? 'You might need' : activeCategory?.name}
+          : activeCategory?.name === 'All'
+            ? 'You might need'
+            : activeSubs.length > 0
+              ? (selectedSubName === 'All' ? `${activeCategory?.name} — All` : `${activeCategory?.name} › ${selectedSubName}`)
+              : activeCategory?.name}
       </Text>
 
       {loading ? (
@@ -264,8 +349,8 @@ export const HomeScreen = () => {
           <FlatList
             data={products}
             keyExtractor={item => item.id}
-            numColumns={3}
-            key="product-grid-3"
+            numColumns={gridColumns}
+            key={`product-grid-${gridColumns}`}
             contentContainerStyle={[styles.listContainer, { paddingBottom: tabBarHeight + insets.bottom + 16 }]}
             showsVerticalScrollIndicator={false}
             renderItem={({ item }) => (
@@ -273,6 +358,7 @@ export const HomeScreen = () => {
                 item={item} 
                 onAdd={handleAddToCartWithAnimation} 
                 onPress={openProductDetails}
+                columns={gridColumns}
               />
             )}
             ListEmptyComponent={

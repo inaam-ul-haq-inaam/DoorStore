@@ -96,7 +96,7 @@ export async function ensureNotificationChannel(): Promise<string> {
 async function saveToken(uid: string, token: string): Promise<void> {
   try {
     const ref = firestore().collection('users').doc(uid);
-    let staffRole = false;
+    let staffDocId: string | null = null;
     await firestore().runTransaction(async (transaction) => {
       const snapshot = await transaction.get(ref);
       if (!snapshot.exists) {
@@ -108,7 +108,9 @@ async function saveToken(uid: string, token: string): Promise<void> {
       // apne device token save karwa rahe hain (status-update ke liye). Mirror doc sirf
       // staff ke liye sync hota hai — buyer token admin notification list me nahi jata.
       const staff = isEligibleRole(data.role);
-      staffRole = staff;
+      // Multi-city: staff ka token usi store ke mirror doc me (store_id na ho
+      // to legacy all-store doc — owner/super admin).
+      if (staff) staffDocId = tokensDocIdForStore(normalizeStoreId(data.store_id));
       if (!isEligibleRole(data.role) && data.role !== 'buyer') {
         log('role is not push eligible, token not saved');
         return;
@@ -127,8 +129,8 @@ async function saveToken(uid: string, token: string): Promise<void> {
       });
     });
     log('token saved:', masked(token));
-    if (staffRole) {
-      await syncSharedTokensDoc(token, 'add');
+    if (staffDocId) {
+      await syncSharedTokensDoc(staffDocId, token, 'add');
     }
   } catch (error) {
     console.warn('[push] saving token failed:', error);
@@ -140,39 +142,97 @@ async function removeToken(uid: string, token: string): Promise<void> {
     const ref = firestore().collection('users').doc(uid);
     const snapshot = await ref.get();
     if (!snapshot.exists) return;
-    const tokens = snapshot.data()?.fcm_tokens;
+    const data = snapshot.data() || {};
+    const tokens = data.fcm_tokens;
     if (!Array.isArray(tokens) || !tokens.includes(token)) return;
     await ref.update({ fcm_tokens: tokens.filter((t: unknown) => t !== token) });
     log('token removed for user:', uid);
-    await syncSharedTokensDoc(token, 'remove');
+    if (isEligibleRole(data.role)) {
+      await syncSharedTokensDoc(tokensDocIdForStore(normalizeStoreId(data.store_id)), token, 'remove');
+    }
   } catch (error) {
     console.warn('[push] removing token failed:', error);
   }
 }
 
 // ---------------------------------------------------------------------------
-// Staff tokens ka shared mirror — buyer app readable
+// Staff tokens ka shared mirror — per store, buyer app readable
 // ---------------------------------------------------------------------------
 
 /**
- * `/settings/admin_fcm_tokens` — eligible (admin/shopkeeper) device tokens ka
- * readable mirror. Firestore rules buyers ko doosre users ke docs padhne se
- * rokte hain, magar buyer-side order flow ko tokens chahiye hote hain (Vercel
- * notification backend ko trigger karne ke liye — src/services/orderNotification.ts).
- * `settings` collection logged-in user ke liye readable hai, aur write kewal
- * staff kar sakta hai — aur ye sync sirf eligible roles wale devices par chalta hai.
+ * Multi-city: har store ke staff tokens apne doc me.
+ *
+ *   settings/staff_tokens_{storeId}  → usi store ke admin/shopkeeper devices
+ *   settings/admin_fcm_tokens        → legacy all-store doc, sirf un staff ke
+ *                                      liye jinka koi store assign nahi
+ *                                      (owner/super admin — har city ka order)
+ *
+ * Wajah: buyer app order ke saath store_id bhejti hai aur `settings` collection
+ * logged-in users ke liye readable hai (rules), is liye `orderNotification.ts`
+ * sirf us store ke tokens uthata hai. Peshawar ka order Lahore walon ko nahi
+ * jata. Write kewal staff devices karte hain (rules).
  */
-const SHARED_TOKENS_DOC = firestore().collection('settings').doc('admin_fcm_tokens');
+const LEGACY_TOKENS_DOC_ID = 'admin_fcm_tokens';
+const STORE_TOKENS_PREFIX = 'staff_tokens_';
 
 const MAX_SHARED_TOKENS = 20;
 
-async function syncSharedTokensDoc(token: string, mode: 'add' | 'remove'): Promise<void> {
+const normalizeStoreId = (value: unknown): string | null =>
+  typeof value === 'string' && value.trim() ? value.trim() : null;
+
+/** Store ka token doc id. Store assign nahi → legacy all-store doc. */
+const tokensDocIdForStore = (storeId: string | null): string =>
+  storeId ? `${STORE_TOKENS_PREFIX}${storeId}` : LEGACY_TOKENS_DOC_ID;
+
+const tokenDoc = (docId: string) => firestore().collection('settings').doc(docId);
+
+const readTokenList = (data: any): string[] =>
+  Array.isArray(data?.fcm_tokens)
+    ? (data.fcm_tokens as unknown[]).filter((t): t is string => typeof t === 'string')
+    : [];
+
+/**
+ * Staff ka store badal jaye to purane store ke doc se token hata do — warna
+ * wo store us device ko notifications bhejta rahega.
+ */
+async function pruneTokenFromOtherStaffDocs(token: string, keepDocId: string): Promise<void> {
   try {
-    const snapshot = await SHARED_TOKENS_DOC.get();
-    const data = snapshot.data();
-    const existing: string[] = Array.isArray(data?.fcm_tokens)
-      ? (data.fcm_tokens as unknown[]).filter((t): t is string => typeof t === 'string')
-      : [];
+    const snapshot = await firestore().collection('settings').get();
+    const staleDocs = snapshot.docs.filter(
+      (doc) =>
+        doc.id !== keepDocId &&
+        (doc.id === LEGACY_TOKENS_DOC_ID || doc.id.startsWith(STORE_TOKENS_PREFIX)),
+    );
+
+    await Promise.all(
+      staleDocs.map(async (doc) => {
+        const existing = readTokenList(doc.data());
+        if (!existing.includes(token)) return;
+        await doc.ref.set(
+          { fcm_tokens: existing.filter((t) => t !== token) },
+          { merge: true },
+        );
+        log('token pruned from', doc.id);
+      }),
+    );
+  } catch (error) {
+    console.warn('[push] pruning tokens from other store docs failed:', error);
+  }
+}
+
+async function syncSharedTokensDoc(
+  docId: string,
+  token: string,
+  mode: 'add' | 'remove',
+): Promise<void> {
+  try {
+    if (mode === 'add') {
+      await pruneTokenFromOtherStaffDocs(token, docId);
+    }
+
+    const ref = tokenDoc(docId);
+    const snapshot = await ref.get();
+    const existing = readTokenList(snapshot.data());
 
     const next =
       mode === 'remove'
@@ -182,14 +242,15 @@ async function syncSharedTokensDoc(token: string, mode: 'add' | 'remove'): Promi
     // No-op write se bacho (token pehle se isi state me hai)
     if (next.length === existing.length && next.every((t, i) => t === existing[i])) return;
 
-    await SHARED_TOKENS_DOC.set(
+    await ref.set(
       {
         fcm_tokens: next,
+        ...(mode === 'add' ? { store_id: docId === LEGACY_TOKENS_DOC_ID ? null : docId.slice(STORE_TOKENS_PREFIX.length) } : {}),
         fcm_tokens_updated_at: firestore.FieldValue.serverTimestamp(),
       },
       { merge: true },
     );
-    log('shared token doc synced:', mode);
+    log('shared token doc synced:', docId, mode);
   } catch (error) {
     console.warn('[push] syncing shared token doc failed:', error);
   }

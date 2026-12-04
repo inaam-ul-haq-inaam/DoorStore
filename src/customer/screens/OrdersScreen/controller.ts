@@ -20,6 +20,11 @@ export interface Order {
   is_rated?: boolean;
   rating?: number;
   review_text?: string;
+  /** Order kis store par gaya (Step 3 stamping) */
+  store_id?: string;
+  store_name?: string;
+  store_city?: string;
+  store_phone?: string | null;
 }
 
 export const useOrdersController = () => {
