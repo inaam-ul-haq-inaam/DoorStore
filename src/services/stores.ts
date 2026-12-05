@@ -93,8 +93,12 @@ export interface NearestStoreOptions {
 
 const COLLECTION = 'stores';
 const DEFAULT_TIMEOUT_MS = 8000;
-/** Firestore reads kam karne ke liye chhota cache — store data rarely badalta hai. */
-const CACHE_TTL_MS = 5 * 60 * 1000;
+/**
+ * Firestore reads kam karne ke liye chhota cache. 5 min bahut lamba tha: admin
+ * fee/status badalta tha aur buyer ko purani value milti rehti thi. 60s rakha
+ * hai — writes clearStoresCache() se foran invalidate hote hain.
+ */
+const CACHE_TTL_MS = 60 * 1000;
 
 let activeStoresCache: { stores: Store[]; fetchedAt: number } | null = null;
 const storeCache = new Map<string, { store: Store; fetchedAt: number }>();

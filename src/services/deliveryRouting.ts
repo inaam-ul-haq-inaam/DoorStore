@@ -1,3 +1,4 @@
+import { ORS_API_KEY } from '@env';
 import { getActiveStoresStrict, getNearestStore, Store, StoreMatch } from './stores';
 import { readDeliveryConfig } from './deliveryConfig';
 import { calculateDistance } from '../utils/distanceUtils';
@@ -16,9 +17,8 @@ import { calculateDistance } from '../utils/distanceUtils';
  *   warna Peshawar ka order ghalti se Lahore store par chala jata.
  */
 
-const ORS_API_KEY =
-  'eyJvcmciOiI1YjNjZTM1OTc4NTExMTAwMDFjZjYyNDgiLCJpZCI6IjE4OTE1ZTE5ZTQ5NzQxYjc5MWNhZDI0NjMxNjUyNGM1IiwiaCI6Im11cm11cjY0In0=';
-
+// Key `.env` se aati hai (repo public hai — source me kabhi na rakho).
+// Key na ho to network call skip kar ke straight-line distance use hoti hai.
 const ORS_TIMEOUT_MS = 8000;
 
 const withTimeout = <T>(task: Promise<T>, ms: number): Promise<T> =>
@@ -40,6 +40,8 @@ export const getDrivingDistanceKm = async (
   toLng: number,
 ): Promise<number> => {
   const straightLine = calculateDistance(fromLat, fromLng, toLat, toLng);
+
+  if (!ORS_API_KEY) return straightLine;
 
   try {
     const response = await withTimeout(

@@ -11,6 +11,7 @@ import {
   Chip,
 } from '@mui/material';
 import { fmtDate } from '@/utils/format';
+import { useStoreScope } from '@/hooks/useStoreScope';
 
 interface ReviewOrder {
   id: string;
@@ -28,10 +29,15 @@ interface ReviewOrder {
 const ReviewsSection: React.FC = () => {
   const [reviews, setReviews] = useState<ReviewOrder[]>([]);
   const [loading, setLoading] = useState(true);
+  // Reviews bhi order ke store tak scoped.
+  const { storeId, ready: scopeReady } = useStoreScope();
 
   useEffect(() => {
+    if (!scopeReady) return undefined;
+    const filters = [where('is_rated', '==', true)];
+    if (storeId) filters.push(where('store_id', '==', storeId));
     const unsub = onSnapshot(
-      query(collection(db, 'orders'), where('is_rated', '==', true)),
+      query(collection(db, 'orders'), ...filters),
       (snap) => {
         const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })) as ReviewOrder[];
         list.sort((a, b) => {
@@ -48,7 +54,7 @@ const ReviewsSection: React.FC = () => {
       }
     );
     return unsub;
-  }, []);
+  }, [storeId, scopeReady]);
 
   const avg = useMemo(() => {
     const rated = reviews.filter((r) => typeof r.rating === 'number');

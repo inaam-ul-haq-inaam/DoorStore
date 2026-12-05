@@ -13,6 +13,7 @@ import {
 } from '@mui/material';
 import LocationOn from '@mui/icons-material/LocationOn';
 import Save from '@mui/icons-material/Save';
+import { useStoreScope } from '@/hooks/useStoreScope';
 
 interface DeliverySettings {
   base_fee: number | string;
@@ -42,11 +43,35 @@ const DeliverySection: React.FC = () => {
   const [saving, setSaving] = useState(false);
   const [locating, setLocating] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  // Fees/location ab usi store doc par jaati hain jise buyer app padhta hai.
+  const { storeId, isSuperAdmin, ready: scopeReady } = useStoreScope();
 
   useEffect(() => {
+    if (!scopeReady) return undefined;
     const load = async () => {
       const uid = auth.currentUser?.uid;
       try {
+        // Multi-city: pehle apne store ka doc (buyer app isi se fee nikalta hai).
+        if (storeId) {
+          const storeSnap = await getDoc(doc(db, 'stores', storeId));
+          if (storeSnap.exists()) {
+            const s = storeSnap.data() as any;
+            setFees({
+              base_fee: s?.delivery?.base_fee ?? '',
+              per_km_fee: s?.delivery?.per_km_fee ?? '',
+            });
+            const lat = Number(s?.latitude);
+            const lng = Number(s?.longitude);
+            const loc: ShopLocation | null =
+              Number.isFinite(lat) && Number.isFinite(lng)
+                ? { latitude: lat, longitude: lng, address: s?.address ?? '' }
+                : null;
+            setLocation(loc);
+            setAddressInput(s?.address ?? '');
+            return;
+          }
+        }
+
         const shared = await getDoc(doc(db, 'settings', 'delivery'));
         const sharedData = shared.exists() ? (shared.data() as any) : null;
         let cfg: DeliverySettings | null = sharedData?.delivery_settings ?? null;
@@ -73,7 +98,8 @@ const DeliverySection: React.FC = () => {
       }
     };
     load();
-  }, []);
+    return undefined;
+  }, [storeId, scopeReady]);
 
   const saveFees = async () => {
     const uid = auth.currentUser?.uid;
@@ -86,6 +112,23 @@ const DeliverySection: React.FC = () => {
     }
     setSaving(true);
     try {
+      // Primary write: usi store doc par jo buyer app padhta hai. Nested
+      // `delivery` object replace hota hai, is liye min_order / free_delivery
+      // jaise fields pehle padh kar preserve kiye jate hain.
+      if (storeId) {
+        const storeRef = doc(db, 'stores', storeId);
+        const storeSnap = await getDoc(storeRef);
+        const existingDelivery = (storeSnap.data() as any)?.delivery ?? {};
+        await setDoc(
+          storeRef,
+          {
+            delivery: { ...existingDelivery, base_fee, per_km_fee },
+            updated_at: new Date().toISOString(),
+          },
+          { merge: true }
+        );
+      }
+      // Legacy mirror (purane clients / single-shop fallback ke liye).
       await setDoc(
         doc(db, 'settings', 'delivery'),
         {
@@ -148,6 +191,19 @@ const DeliverySection: React.FC = () => {
     const loc = { ...location, address: addressInput };
     setSaving(true);
     try {
+      if (storeId) {
+        await setDoc(
+          doc(db, 'stores', storeId),
+          {
+            latitude: loc.latitude,
+            longitude: loc.longitude,
+            address: loc.address,
+            updated_at: new Date().toISOString(),
+          },
+          { merge: true }
+        );
+      }
+      // Legacy mirror.
       await setDoc(
         doc(db, 'settings', 'delivery'),
         { shop_location: loc, updated_at: new Date().toISOString() },
@@ -184,8 +240,14 @@ const DeliverySection: React.FC = () => {
   return (
     <Box>
       <Typography variant="h6" gutterBottom>
-        Delivery & Shop Settings
+        Delivery & Shop Settings{storeId ? ` — ${storeId}` : ''}
       </Typography>
+      {isSuperAdmin && (
+        <Alert severity="info" sx={{ mb: 2 }}>
+          Es account par koi store assign nahi — ye settings legacy (shared)
+          doc par ja rahi hain. Multi-city me har admin ko `store_id` dena chahiye.
+        </Alert>
+      )}
       {message && (
         <Alert severity="success" sx={{ mb: 2 }} onClose={() => setMessage(null)}>
           {message}

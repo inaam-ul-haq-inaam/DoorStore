@@ -38,6 +38,7 @@ import { notifyBuyerOfStatusChange } from '@/services/buyerNotification';
 import { printOrderBill } from '@/utils/printBill';
 import { downloadBillTxt } from '@/utils/billText';
 import { printViaSerial, isWebSerialSupported } from '@/services/escposPrint';
+import { useStoreScope } from '@/hooks/useStoreScope';
 
 interface OrderItem {
   name?: string;
@@ -90,10 +91,15 @@ const OrdersSection: React.FC = () => {
   const [busy, setBusy] = useState(false);
   const [printing, setPrinting] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
+  // Store-scoped admin sirf apni city ke orders dekhta hai (mobile app jaisa).
+  const { storeId, ready: scopeReady } = useStoreScope();
 
   useEffect(() => {
+    if (!scopeReady) return undefined;
     setLoading(true);
-    const q = query(collection(db, 'orders'), where('status', '==', tab));
+    const filters = [where('status', '==', tab)];
+    if (storeId) filters.push(where('store_id', '==', storeId));
+    const q = query(collection(db, 'orders'), ...filters);
     const unsub = onSnapshot(
       q,
       (snap) => {
@@ -113,7 +119,7 @@ const OrdersSection: React.FC = () => {
       }
     );
     return unsub;
-  }, [tab, refreshKey]);
+  }, [tab, refreshKey, storeId, scopeReady]);
 
   const detailItems = useMemo(() => detail?.items ?? [], [detail]);
   const subtotal = useMemo(

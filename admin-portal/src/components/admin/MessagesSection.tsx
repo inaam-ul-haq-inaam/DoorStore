@@ -8,6 +8,7 @@ import {
   addDoc,
   query,
   orderBy,
+  where,
 } from 'firebase/firestore';
 import {
   Box,
@@ -24,6 +25,7 @@ import {
   Button,
 } from '@mui/material';
 import Send from '@mui/icons-material/Send';
+import { useStoreScope } from '@/hooks/useStoreScope';
 
 interface ChatDoc {
   id: string;
@@ -55,10 +57,20 @@ const MessagesSection: React.FC = () => {
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
   const bottomRef = useRef<HTMLDivElement | null>(null);
+  // Per-store threads — Lahore admin Peshawar ki chats na dekhe.
+  const { storeId, ready: scopeReady } = useStoreScope();
 
   useEffect(() => {
+    if (!scopeReady) return undefined;
+    const chatsQuery = storeId
+      ? query(
+          collection(db, 'chats'),
+          where('store_id', '==', storeId),
+          orderBy('lastMessageAt', 'desc'),
+        )
+      : query(collection(db, 'chats'), orderBy('lastMessageAt', 'desc'));
     const unsub = onSnapshot(
-      query(collection(db, 'chats'), orderBy('lastMessageAt', 'desc')),
+      chatsQuery,
       (snap) => {
         setChats(snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })));
         setLoading(false);
@@ -69,7 +81,7 @@ const MessagesSection: React.FC = () => {
       }
     );
     return unsub;
-  }, []);
+  }, [storeId, scopeReady]);
 
   useEffect(() => {
     if (!active) {

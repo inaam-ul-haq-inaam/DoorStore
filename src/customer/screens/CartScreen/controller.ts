@@ -197,8 +197,11 @@ export const useCartController = () => {
   };
 
   const grandTotal = subTotal + dynamicDeliveryFee;
-  const deliveryFeePending =
-    !calculatingFee && cartItems.length > 0 && dynamicDeliveryFee <= 0 && !feeError;
+  // Fee hamesha store ki config se resolve hoti hai, is liye `0` ka matlab ab
+  // genuinely FREE delivery hai — pehle isay "Shop will confirm" samajh liya
+  // jata tha aur order `delivery_fee: 0` ke saath chala jata tha. Agar future
+  // me fee unknown ho to checkout is flag par order block karta hai.
+  const deliveryFeePending = false;
 
   return {
     cartItems,

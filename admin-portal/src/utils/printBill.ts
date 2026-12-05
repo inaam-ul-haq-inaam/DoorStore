@@ -18,6 +18,9 @@ interface BillItem {
 
 interface BillOrder {
   id: string;
+  store_name?: string;
+  store_city?: string;
+  store_phone?: string | null;
   customer_name?: string;
   customer_phone?: string;
   delivery_address?: string;
@@ -28,8 +31,24 @@ interface BillOrder {
   items?: BillItem[];
 }
 
-const STORE_PHONE = '03025769675';
-const STORE_TITLE = 'CHUNG LAHORE';
+const LEGACY_STORE_TITLE = 'CHUNG LAHORE';
+const LEGACY_STORE_PHONE = '03025769675';
+
+/**
+ * Bill header order par stamped store fields se (Step 3 ke baad har order par
+ * `store_name` / `store_city` / `store_phone` hote hain). Purane orders par
+ * legacy single-shop header. Pehle ye hamesha "CHUNG LAHORE" hardcoded tha,
+ * is liye Peshawar ka bill bhi Lahore print karta tha.
+ */
+function storeHeader(order: BillOrder): { title: string; phone: string } {
+  const city = String(order.store_city ?? '').trim();
+  const name = String(order.store_name ?? '').trim();
+  const phone = String(order.store_phone ?? '').trim();
+  return {
+    title: (city || name || LEGACY_STORE_TITLE).toUpperCase(),
+    phone: phone || LEGACY_STORE_PHONE,
+  };
+}
 
 function formatCurrency(value: number | string | undefined): string {
   const numericValue = typeof value === 'number' ? value : Number(value ?? 0);
@@ -55,13 +74,22 @@ function asDate(value: unknown): Date {
 export function buildBillHtml(order: BillOrder): string {
   const itemsMarkup = (order.items || [])
     .map((item) => {
+      const qty = Number(item?.quantity ?? 0) || 0;
+      const unitPrice = Number(item?.price ?? 0);
+      const price = unitPrice * qty;
       const quantityLabel = formatOrderItemQuantity(item);
-      const price = Number(item?.price ?? 0) * (Number(item?.quantity ?? 0) || 0);
+      // "1 Kg" (total weight) ko unit price ke sath "1 Kg x 100 = 400" likhna
+      // ghalat math lagta tha — ab pack count x unit price hai aur total
+      // weight alag note ke tor par.
+      const equivalent =
+        quantityLabel && !quantityLabel.startsWith(String(qty))
+          ? ` <span class="itemWeight">(${quantityLabel})</span>`
+          : '';
       const itemName = escapeHtml(item?.name ?? 'Item');
       return `
         <div class="item Row">
-          <div class="itemName">${itemName}</div>
-          <div class="itemQty">${quantityLabel}</div>
+          <div class="itemName">${itemName}${equivalent}</div>
+          <div class="itemQty">${qty} × ${formatCurrency(unitPrice)}</div>
           <div class="itemPrice">${formatCurrency(price)}</div>
         </div>`;
     })
@@ -84,6 +112,7 @@ export function buildBillHtml(order: BillOrder): string {
   });
 
   const logoData = `data:image/png;base64,${doorStoreLogoBase64}`;
+  const header = storeHeader(order);
 
   return `
     <html>
@@ -196,6 +225,11 @@ export function buildBillHtml(order: BillOrder): string {
             line-height: 1.3;
             color: #111;
           }
+          .itemWeight {
+            font-size: 11px;
+            font-weight: 600;
+            color: #444;
+          }
           .itemQty {
             min-width: 26px;
             text-align: right;
@@ -256,8 +290,8 @@ export function buildBillHtml(order: BillOrder): string {
             <img class="logo" src="${logoData}" alt="Door Store Logo" />
             <h1>Door Store</h1>
             <div class="tagline">Your fresh food partner</div>
-            <div class="storeTitle">${escapeHtml(STORE_TITLE)}</div>
-            <div class="whatsApp">WhatsApp: ${escapeHtml(STORE_PHONE)}</div>
+            <div class="storeTitle">${escapeHtml(header.title)}</div>
+            <div class="whatsApp">WhatsApp: ${escapeHtml(header.phone)}</div>
           </div>
 
           <div class="divider"></div>

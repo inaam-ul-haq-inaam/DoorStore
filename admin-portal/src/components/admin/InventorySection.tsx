@@ -40,7 +40,7 @@ import Search from '@mui/icons-material/Search';
 import { CATEGORY_OPTIONS, unitsForCategory, CategoryDef, DEFAULT_CATEGORIES } from '@/constants/catalog';
 import { rs } from '@/utils/format';
 import { uploadImageToCloudinary } from '@/services/cloudinary';
-import { doc, onSnapshot as onDocSnapshot } from 'firebase/firestore';
+import { onSnapshot as onDocSnapshot } from 'firebase/firestore';
 
 interface ProductDoc {
   id: string;

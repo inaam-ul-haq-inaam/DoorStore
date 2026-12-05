@@ -9,6 +9,7 @@ import { Alert, PermissionsAndroid, Platform } from 'react-native';
 import Geolocation from 'react-native-geolocation-service';
 import { subscribeToCategories, CategoryDef, DEFAULT_CATEGORIES, FALLBACK_IMAGES } from '../../../services/categories';
 import { getNearestStore, Store } from '../../../services/stores';
+import { GEOAPIFY_API_KEY } from '@env';
 import { saveLastStoreId } from '../../../services/lastStore';
 
 export interface Product {
@@ -298,13 +299,14 @@ export const useHomeController = () => {
           const { latitude, longitude } = position.coords;
           try {
             const res = await fetch(
-              `https://nominatim.openstreetmap.org/reverse?lat=${latitude}&lon=${longitude}&format=json`,
-              { headers: { 'Accept-Language': 'en', 'User-Agent': 'DoorStoreApp/1.0' } }
+              `https://api.geoapify.com/v1/geocode/reverse?lat=${latitude}&lon=${longitude}&apiKey=${GEOAPIFY_API_KEY}&format=json`,
+              { headers: { 'Accept-Language': 'en' } },
             );
-            const data = await res.json();
-            const address = data?.display_name
-              ? data.display_name.split(',').slice(0, 3).join(', ')
-              : `${latitude.toFixed(4)}, ${longitude.toFixed(4)}`;
+            const data: any = await res.json();
+            const first = data?.results?.[0];
+            const address =
+              (first?.formatted as string | undefined) ||
+              `${latitude.toFixed(4)}, ${longitude.toFixed(4)}`;
             setTempLocation(address);
           } catch {
             setTempLocation(`${latitude.toFixed(4)}, ${longitude.toFixed(4)}`);

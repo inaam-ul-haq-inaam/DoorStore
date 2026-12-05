@@ -25,14 +25,28 @@ service cloud.firestore {
       return isAdmin() || isShopkeeper();
     }
 
+    // Staff ka store (`null` = owner/super admin -> sab stores).
+    // Multi-city: store-scoped staff ka access sirf apne store tak.
+    function staffStore() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid))
+        .data.get('store_id', null);
+    }
+
+    // Staff ho aur (owner ho YA doc usi store ka ho).
+    function isStoreStaff(storeId) {
+      return isStaff() && (staffStore() == null || staffStore() == storeId);
+    }
+
     // ============================================
     // users — profiles + roles
     // ============================================
     match /users/{userId} {
-      // User apna profile padh sakta hai; staff (admin/shopkeeper)
-      // sab users padh sakte hain (Customers list feature)
+      // Self, ya apne store ka staff/owner. Buyer directory (role == 'buyer')
+      // staff ke liye khuli hai — chat/customer names isi se aate hain.
       allow read: if isLoggedIn()
-        && (request.auth.uid == userId || isStaff());
+        && (request.auth.uid == userId
+          || isStoreStaff(resource.data.get('store_id', null))
+          || (isStaff() && resource.data.role == 'buyer'));
 
       // Registration — user sirf apna account bana sakta hai,
       // role hamesha 'buyer' hi set ho sakta hai
@@ -66,15 +80,28 @@ service cloud.firestore {
     // orders
     // ============================================
     match /orders/{orderId} {
-      // Order owner (customer) ya staff
+      // Order owner (customer) ya usi store ka staff/owner. Lahore admin
+      // Peshawar ka order read nahi kar sakta (pehle isStaff() sab khol deta tha).
       allow read: if isLoggedIn()
-        && (resource.data.customer_id == request.auth.uid || isStaff());
+        && (resource.data.customer_id == request.auth.uid
+          || isStoreStaff(resource.data.get('store_id', null)));
 
       // Naya order — customer sirf apna order bana sakta hai,
       // status hamesha 'incoming' se start hota hai
+      // NOTE: totals/price ab bhi client bhejta hai. Yahan sirf shape/type
+      // validate hoti hai (garbage doc block). Real pricing server-side hona
+      // chahiye — ye audit me open finding hai.
       allow create: if isLoggedIn()
         && request.resource.data.customer_id == request.auth.uid
-        && request.resource.data.status == 'incoming';
+        && request.resource.data.status == 'incoming'
+        && request.resource.data.items is list
+        && request.resource.data.items.size() > 0
+        && request.resource.data.total_amount is number
+        && request.resource.data.total_amount >= 0
+        && (request.resource.data.delivery_fee is number
+            || request.resource.data.delivery_fee == 'Pending')
+        && (request.resource.data.delivery_fee is string
+            || request.resource.data.delivery_fee >= 0);
 
       // Customer sirf rating/review update kar sakta hai
       // (status, delivery fee waghera nahi)
@@ -90,8 +117,8 @@ service cloud.firestore {
         && request.resource.data.status == 'cancelled'
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']);
 
-      // Staff order status / delivery fee update kar sakta hai
-      allow update: if isStaff();
+      // Staff order status / delivery fee update kar sakta hai — sirf apne store ka
+      allow update: if isStoreStaff(resource.data.get('store_id', null));
     }
 
     // ============================================
@@ -122,24 +149,30 @@ service cloud.firestore {
               || chatId.matches('^' + staffStoreId() + '_.*$'));
       }
 
-      allow read, write: if isLoggedIn()
+      // Buyer thread doc/messages overwrite kar sakta hai (lastMessage, unread
+      // flags) magar DELETE sirf staff — pehle `write` se buyer poori chat
+      // history mita sakta tha.
+      allow read, create, update: if isLoggedIn()
         && (isChatOwner() || isChatStaff());
+      allow delete: if isLoggedIn() && isChatStaff();
 
       match /messages/{messageId} {
-        allow read, write: if isLoggedIn()
+        allow read, create, update: if isLoggedIn()
           && (isChatOwner() || isChatStaff());
+        allow delete: if isLoggedIn() && isChatStaff();
       }
     }
 
     // ============================================
     // stores — multi-city branches (location + delivery + open status)
     // Buyer ko delivery fee calculate karne ke liye store config chahiye,
-    // is liye read sab logged-in users ke liye khula hai. Write abhi staff
-    // ke liye hai; Step 9 me isay store-scoped kiya jayega.
+    // is liye read sab logged-in users ke liye khula hai.
     // ============================================
     match /stores/{storeId} {
       allow read: if isLoggedIn();
-      allow write: if isStaff();
+      // Sirf usi store ka staff (ya owner) — Lahore admin Peshawar ki fee,
+      // location ya is_open nahi badal sakta.
+      allow write: if isStoreStaff(storeId);
     }
 
     // ============================================
@@ -147,7 +180,14 @@ service cloud.firestore {
     // ============================================
     match /settings/{docId} {
       allow read: if isLoggedIn();
-      allow write: if isStaff();
+      // Config docs (delivery/store_status/categories) staff ke liye khule hain
+      // (app inhe legacy mirror ke tor par likhta hai). Staff token docs sirf
+      // apne store ke — warna Lahore admin Peshawar ke devices ko token de sake.
+      allow write: if isStaff() && (
+        (!docId.matches('^staff_tokens_.*$') && docId != 'admin_fcm_tokens')
+        || staffStore() == null
+        || docId.matches('^staff_tokens_' + staffStore() + '$')
+      );
     }
 
     // ============================================

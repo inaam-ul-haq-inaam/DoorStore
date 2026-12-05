@@ -11,6 +11,7 @@ import { notifyStaffOfNewOrder } from '../../../services/orderNotification';
 import { resolveDelivery } from '../../../services/deliveryRouting';
 import { saveLastStoreId } from '../../../services/lastStore';
 import { getStore, Store } from '../../../services/stores';
+import { GEOAPIFY_API_KEY } from '@env';
 import { Alert, PermissionsAndroid, Platform } from 'react-native';
 import Geolocation from 'react-native-geolocation-service';
 
@@ -195,7 +196,7 @@ export const useCheckoutController = () => {
         const { latitude, longitude } = pos.coords;
         try {
           const res = await fetch(
-            `https://api.geoapify.com/v1/geocode/reverse?lat=${latitude}&lon=${longitude}&apiKey=a0d829d050494d49b5bc7d3aff706447&format=json`,
+            `https://api.geoapify.com/v1/geocode/reverse?lat=${latitude}&lon=${longitude}&apiKey=${GEOAPIFY_API_KEY}&format=json`,
           );
           let detectedAddress = 'Current Location, Pakistan';
           if (res.ok) {
@@ -283,6 +284,17 @@ export const useCheckoutController = () => {
       return;
     }
 
+    // Fee confirm nahi hui (pending) to order na jaye — warna order
+    // `delivery_fee: 0` ke saath chala jata hai jabke buyer ko "shop will
+    // confirm" dikhaya gaya tha.
+    if (deliveryFeePending) {
+      Alert.alert(
+        'Delivery Charges Pending',
+        'Delivery charges are not confirmed yet. Please select your delivery address again so we can confirm them.',
+      );
+      return;
+    }
+
     if (cartItems.length === 0) {
       Alert.alert('Empty Cart', 'Your cart is empty.');
       return;
@@ -311,6 +323,15 @@ export const useCheckoutController = () => {
     if (!store && !legacyMode) {
       setBillModalVisible(false);
       Alert.alert('Address Selection Required', 'Please select your delivery address again so we can route your order to the right store.');
+      return;
+    }
+
+    if (deliveryFeePending) {
+      setBillModalVisible(false);
+      Alert.alert(
+        'Delivery Charges Pending',
+        'Delivery charges are not confirmed yet. Please select your delivery address again so we can confirm them.',
+      );
       return;
     }
 
@@ -354,7 +375,24 @@ export const useCheckoutController = () => {
         setTimeout(() => reject(new Error('Timeout connecting to server. Please check your internet.')), 10000);
       });
 
-      await Promise.race([firestorePromise, timeoutPromise]);
+      // 10s timeout sirf user ko feedback deta hai — Firestore write cancel
+      // nahi hoti. Timeout par doc check karo: agar order likha ja chuka hai
+      // to usay success maano, warna retry duplicate order bana deta tha.
+      let orderSaved = false;
+      try {
+        await Promise.race([firestorePromise, timeoutPromise]);
+        orderSaved = true;
+      } catch (error) {
+        const snap = await newOrderRef.get().catch(() => null);
+        if (snap?.exists) {
+          orderSaved = true;
+        } else {
+          throw error;
+        }
+      }
+      if (!orderSaved) {
+        throw new Error('Order could not be saved. Please try again.');
+      }
 
       // Order save ho chuka — sirf USI store ke staff (admin/shopkeeper)
       // devices ko push bhejo (DoorStore backend via Vercel). Fire-and-forget:

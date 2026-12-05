@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { db, auth } from '@/firebase';
-import { collection, onSnapshot, doc, setDoc } from 'firebase/firestore';
+import { collection, onSnapshot, doc, setDoc, query, where } from 'firebase/firestore';
 import {
   Grid,
   Paper,
@@ -24,6 +24,7 @@ import {
 } from '@mui/icons-material';
 import { rs } from '@/utils/format';
 import { STATUS_LABELS } from '@/constants/catalog';
+import { useStoreScope } from '@/hooks/useStoreScope';
 
 interface Props {
   onGoTo: (tab: string) => void;
@@ -47,10 +48,26 @@ const OverviewSection: React.FC<Props> = ({ onGoTo }) => {
   const [unreadChats, setUnreadChats] = useState(0);
   const [loading, setLoading] = useState(true);
   const [toggling, setToggling] = useState(false);
+  // Store-scoped staff ke stats/chats/status sirf apne store ke.
+  const { storeId, ready: scopeReady } = useStoreScope();
 
   useEffect(() => {
+    if (!scopeReady) return undefined;
+    const ordersQuery = storeId
+      ? query(collection(db, 'orders'), where('store_id', '==', storeId))
+      : collection(db, 'orders');
+    const chatsQuery = storeId
+      ? query(collection(db, 'chats'), where('store_id', '==', storeId))
+      : collection(db, 'chats');
+    // Store status ab `stores/{storeId}.is_open` par — wahi doc jo buyer app
+    // padhta hai (pehle yahan legacy settings/store_status likha jata tha,
+    // is liye portal ka toggle buyer par koi asar nahi karta tha).
+    const storeRef = storeId
+      ? doc(db, 'stores', storeId)
+      : doc(db, 'settings', 'store_status');
+
     const unsubOrders = onSnapshot(
-      collection(db, 'orders'),
+      ordersQuery,
       (snap) => {
         setOrders(snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })));
         setLoading(false);
@@ -61,12 +78,16 @@ const OverviewSection: React.FC<Props> = ({ onGoTo }) => {
       }
     );
 
-    const unsubStore = onSnapshot(doc(db, 'settings', 'store_status'), (snap) => {
-      setStoreOpen(snap.exists() ? !!(snap.data() as any).is_open : true);
-    });
+    const unsubStore = onSnapshot(
+      storeRef,
+      (snap) => {
+        setStoreOpen(snap.exists() ? !!(snap.data() as any).is_open : true);
+      },
+      (e) => console.warn('store status snapshot error', e)
+    );
 
     const unsubChats = onSnapshot(
-      collection(db, 'chats'),
+      chatsQuery,
       (snap) => {
         let unread = 0;
         snap.forEach((d) => {
@@ -82,7 +103,7 @@ const OverviewSection: React.FC<Props> = ({ onGoTo }) => {
       unsubStore();
       unsubChats();
     };
-  }, []);
+  }, [storeId, scopeReady]);
 
   const counts = useMemo(() => {
     const c: Record<string, number> = {
@@ -96,7 +117,8 @@ const OverviewSection: React.FC<Props> = ({ onGoTo }) => {
     let ratingSum = 0;
     let reviewCount = 0;
     orders.forEach((o) => {
-      if (c[o.status ?? ''] !== undefined) c[o.status] += 1;
+      const status = o.status ?? '';
+      if (c[status] !== undefined) c[status] += 1;
       // Revenue = only COMPLETED orders (test/pending/cancelled excluded).
       if (o.status === 'completed' && typeof o.total_amount === 'number') {
         revenue += o.total_amount;
@@ -118,7 +140,10 @@ const OverviewSection: React.FC<Props> = ({ onGoTo }) => {
     if (storeOpen === null) return;
     setToggling(true);
     try {
-      await setDoc(doc(db, 'settings', 'store_status'), { is_open: !storeOpen }, { merge: true });
+      const storeRef = storeId
+        ? doc(db, 'stores', storeId)
+        : doc(db, 'settings', 'store_status');
+      await setDoc(storeRef, { is_open: !storeOpen }, { merge: true });
       setStoreOpen(!storeOpen);
     } catch (e) {
       console.warn('store toggle failed', e);

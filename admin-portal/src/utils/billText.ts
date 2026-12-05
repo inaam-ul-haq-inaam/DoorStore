@@ -18,6 +18,9 @@ interface BillItem {
 
 interface BillOrder {
   id: string;
+  store_name?: string;
+  store_city?: string;
+  store_phone?: string | null;
   customer_name?: string;
   customer_phone?: string;
   delivery_address?: string;
@@ -46,7 +49,20 @@ function money(value: unknown): string {
 
 /** Text ko WIDTH (ya given) columns mein wrap karta hai. */
 function wrap(text: string, width: number, indentFirst = 0): string[] {
-  const words = String(text ?? '').split(/\s+/).filter(Boolean);
+  const available = Math.max(1, width - indentFirst);
+  const words = String(text ?? '')
+    .split(/\s+/)
+    .filter(Boolean)
+    // Ek shabd width se lamba ho to usay tod do — warna 58mm printer par line
+    // overflow ho jati thi (jaise lamba product name).
+    .flatMap((word) => {
+      if (word.length <= available) return [word];
+      const chunks: string[] = [];
+      for (let i = 0; i < word.length; i += available) {
+        chunks.push(word.slice(i, i + available));
+      }
+      return chunks;
+    });
   const lines: string[] = [];
   let current = '';
   const spaceLeft = (line: string) => width - indentFirst - line.length;
@@ -80,11 +96,17 @@ function center(text: string): string {
 export function buildBillText(order: BillOrder): string {
   const lines: string[] = [];
 
-  // Header — same content as the app's bill
+  // Header — order par stamped store se (legacy orders par purana shop)
+  const storeCity = String(order.store_city ?? '').trim();
+  const storeName = String(order.store_name ?? '').trim();
+  const storePhone = String(order.store_phone ?? '').trim();
+  const title = (storeCity || storeName || 'CHUNG LAHORE').toUpperCase();
+  const phone = storePhone || '03025769675';
+
   lines.push(center('DOOR STORE'));
   lines.push(center('Your fresh food partner'));
-  lines.push(center('CHUNG LAHORE'));
-  lines.push(center('WhatsApp: 03025769675'));
+  lines.push(center(title));
+  lines.push(center(`WhatsApp: ${phone}`));
   lines.push(DIVIDER);
 
   // Order details
@@ -116,9 +138,13 @@ export function buildBillText(order: BillOrder): string {
     const lineTotal = price * qty;
     subtotal += lineTotal;
     wrap(name, WIDTH).forEach((l) => lines.push(l));
-    // "  1 Kg x 100.00" right-aligned line total
+    // Pack count x unit price — total weight alag line par, taake
+    // "1 Kg x 100.00 = 400.00" jaisa ghalat math na lage.
     const qtyLabel = formatQty(item);
-    lines.push(row(`  ${qtyLabel} x ${money(price)}`, money(lineTotal)));
+    if (qtyLabel && !qtyLabel.startsWith(String(qty))) {
+      lines.push(`  (${qtyLabel})`);
+    }
+    lines.push(row(`  ${qty} x ${money(price)}`, money(lineTotal)));
   });
   lines.push(DIVIDER);
 

@@ -30,6 +30,7 @@ import {
   requestNotificationPermission,
   showNewOrderAlert,
 } from '@/services/webNotification';
+import { useStoreScope } from '@/hooks/useStoreScope';
 
 const TABS = [
   { key: 'overview', label: 'Overview' },
@@ -60,6 +61,8 @@ const AdminPage: React.FC = () => {
   const [userName, setUserName] = useState<string>('');
   const [unseenIncoming, setUnseenIncoming] = useState(0);
   const seenIncomingIds = useRef<Set<string> | null>(null);
+  // Incoming-order bell/notification bhi sirf apne store ke orders par.
+  const { storeId, ready: scopeReady } = useStoreScope();
 
   // Browser notification permission portal khulte hi maango.
   useEffect(() => {
@@ -69,17 +72,23 @@ const AdminPage: React.FC = () => {
   // Live incoming orders: pehli snapshot ko "seen" maano, uske baad har
   // nayi incoming order par bell badge + browser notification + ding.
   useEffect(() => {
+    if (!scopeReady) return undefined;
+    const filters = [where('status', '==', 'incoming')];
+    if (storeId) filters.push(where('store_id', '==', storeId));
     const unsub = onSnapshot(
-      query(collection(db, 'orders'), where('status', '==', 'incoming')),
+      query(collection(db, 'orders'), ...filters),
       (snap) => {
         const ids = new Set<string>();
         let freshCount = 0;
-        let firstFresh: { id: string; name?: string } | null = null;
+        // Holder object — TS closure ke andar `let` ko narrow nahi karta.
+        const freshHolder: { item: { id: string; name?: string } | null } = { item: null };
         snap.forEach((d) => {
           ids.add(d.id);
           if (seenIncomingIds.current && !seenIncomingIds.current.has(d.id)) {
             freshCount += 1;
-            if (!firstFresh) firstFresh = { id: d.id, name: (d.data() as any).customer_name };
+            if (!freshHolder.item) {
+              freshHolder.item = { id: d.id, name: (d.data() as any).customer_name };
+            }
           }
         });
         if (seenIncomingIds.current === null) {
@@ -88,6 +97,7 @@ const AdminPage: React.FC = () => {
           return;
         }
         seenIncomingIds.current = ids;
+        const firstFresh: { id: string; name?: string } | null = freshHolder.item;
         if (freshCount > 0) {
           setUnseenIncoming((prev) => prev + freshCount);
           showNewOrderAlert(
@@ -102,7 +112,7 @@ const AdminPage: React.FC = () => {
       (e) => console.warn('incoming orders snapshot error', e)
     );
     return unsub;
-  }, []);
+  }, [storeId, scopeReady]);
 
   // Notification click ya kisi aur jagah se "goto-orders" event aaye to
   // Orders tab khol do.

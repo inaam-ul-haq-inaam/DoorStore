@@ -3,19 +3,19 @@
  * src/constants/productCategories.ts so both stay in sync.
  */
 
-export const CATEGORY_OPTIONS = [
-  'Vegetables',
-  'Fruits',
-  'Meat',
-  'Grocery Items',
-  'Spices & Masala',
-  'Washing & Cleaning',
-];
-
+/**
+ * Per-category unit options. Keys product form ke category names
+ * (DEFAULT_CATEGORIES) se match karte hain; legacy names bhi rakhe hain taake
+ * purane products ki form na toote.
+ */
 const CATEGORY_UNITS: Record<string, string[]> = {
+  Grocery: ['KG', 'Gram', 'Liter', 'Pack', 'Dozen'],
   'Grocery Items': ['KG', 'Gram', 'Liter', 'Pack', 'Dozen'],
-  'Spices & Masala': ['Pack', 'Box', 'Gram'],
+  'Household and Cleaning': ['Piece', 'Pack', 'Bottle'],
   'Washing & Cleaning': ['Piece', 'Pack', 'Bottle'],
+  'Personal Care': ['Piece', 'Pack', 'Bottle'],
+  'Spices & Masala': ['Pack', 'Box', 'Gram'],
+  'Cold Drinks & Beverages': ['Bottle', 'Pack', 'Liter', 'ml'],
 };
 
 const DEFAULT_UNITS = ['Kg', 'Grams', 'Dozen', 'Pcs', 'Pack', 'Litre', 'ml'];
@@ -85,6 +85,13 @@ export const DEFAULT_CATEGORIES: CategoryDef[] = [
     ],
   },
 ];
+
+/**
+ * Product form ke category options — SINGLE source: DEFAULT_CATEGORIES.
+ * Pehle yahan ek alag 6-item legacy list thi, is liye naye category (jaise
+ * "Dairy and Breakfast") ka product purane filter me nahi milta tha.
+ */
+export const CATEGORY_OPTIONS = DEFAULT_CATEGORIES.map((c) => c.name);
 
 /** settings/categories se aayi defs, warna hardcoded fallback. */
 export function categoryNames(defs: CategoryDef[] | null): string[] {
