@@ -1,7 +1,9 @@
 const { onDocumentCreated } = require('firebase-functions/v2/firestore');
+const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const { initializeApp } = require('firebase-admin/app');
 const { getFirestore, FieldValue } = require('firebase-admin/firestore');
 const { getMessaging } = require('firebase-admin/messaging');
+const { getAuth } = require('firebase-admin/auth');
 
 initializeApp();
 const db = getFirestore();
@@ -125,3 +127,54 @@ exports.newOrderNotification = onDocumentCreated('orders/{orderId}', async (even
     }
   }
 });
+
+
+/**
+ * Admin shopkeeper ka password reset karta hai (portal se).
+ * Sirf admin call kar sakta hai, aur sirf shopkeeper account ka password
+ * badalta hai. Password Firebase Auth (Admin SDK) me update hota hai.
+ */
+exports.adminResetShopkeeperPassword = onCall(
+  { invoker: 'public' },
+  async (request) => {
+    if (!request.auth) {
+      throw new HttpsError('unauthenticated', 'You must be signed in.');
+    }
+
+    const callerSnap = await db.collection('users').doc(request.auth.uid).get();
+    const callerRole = callerSnap.exists ? callerSnap.data().role : null;
+    if (callerRole !== 'admin') {
+      throw new HttpsError('permission-denied', 'Only an admin can reset a shopkeeper password.');
+    }
+
+    const uid = String(request.data && request.data.uid ? request.data.uid : '').trim();
+    const newPassword = String(
+      request.data && request.data.newPassword ? request.data.newPassword : '',
+    );
+    if (!uid) {
+      throw new HttpsError('invalid-argument', 'Shopkeeper account not found.');
+    }
+    if (newPassword.length < 6) {
+      throw new HttpsError('invalid-argument', 'Password must be at least 6 characters.');
+    }
+
+    const targetSnap = await db.collection('users').doc(uid).get();
+    if (!targetSnap.exists || targetSnap.data().role !== 'shopkeeper') {
+      throw new HttpsError('permission-denied', 'This account is not a shopkeeper.');
+    }
+
+    try {
+      await getAuth().updateUser(uid, { password: newPassword });
+    } catch (error) {
+      console.error('[resetShopkeeperPassword] failed', error);
+      if (error && error.code === 'auth/user-not-found') {
+        throw new HttpsError('not-found', 'Shopkeeper login was not found.');
+      }
+      throw new HttpsError('internal', 'Password could not be changed. Try again.');
+    }
+
+    await targetSnap.ref.update({ password_reset_at: new Date().toISOString() });
+    console.log('[resetShopkeeperPassword] password reset for uid', uid);
+    return { ok: true };
+  },
+);

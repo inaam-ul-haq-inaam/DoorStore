@@ -200,6 +200,82 @@ app.post('/api/send-notification', async (req, res) => {
   }
 });
 
+/**
+ * POST /api/admin-reset-shopkeeper-password
+ * Admin portal calls this to change a shopkeeper's login password.
+ * Auth: Authorization: Bearer <Firebase ID token of the signed-in admin>
+ * Body: { "uid": "<shopkeeper user id>", "newPassword": "<6+ chars>" }
+ * Response: { "success": true, "ok": true }
+ */
+app.post('/api/admin-reset-shopkeeper-password', async (req, res) => {
+  try {
+    const authHeader = req.get('authorization') || '';
+    const idToken = authHeader.toLowerCase().startsWith('bearer ')
+      ? authHeader.slice(7).trim()
+      : '';
+    if (!idToken) {
+      return res.status(401).json({ success: false, error: 'Please sign in again, then try.' });
+    }
+
+    // Initializes firebase-admin on first use (throws a clear 500 if env is broken).
+    getMessaging();
+
+    let decoded;
+    try {
+      decoded = await admin.auth().verifyIdToken(idToken);
+    } catch (verifyError) {
+      return res.status(401).json({ success: false, error: 'Please sign in again, then try.' });
+    }
+
+    const db = admin.firestore();
+    const callerSnap = await db.collection('users').doc(decoded.uid).get();
+    const callerRole = callerSnap.exists ? (callerSnap.data() || {}).role : null;
+    if (callerRole !== 'admin') {
+      return res
+        .status(403)
+        .json({ success: false, error: 'Only an admin can reset a shopkeeper password.' });
+    }
+
+    const { uid, newPassword } = req.body || {};
+    const targetUid = typeof uid === 'string' ? uid.trim() : '';
+    const password = typeof newPassword === 'string' ? newPassword : '';
+    if (!targetUid) {
+      return res.status(400).json({ success: false, error: 'Shopkeeper account not found.' });
+    }
+    if (password.length < 6) {
+      return res
+        .status(400)
+        .json({ success: false, error: 'Password must be at least 6 characters.' });
+    }
+
+    const targetSnap = await db.collection('users').doc(targetUid).get();
+    if (!targetSnap.exists || (targetSnap.data() || {}).role !== 'shopkeeper') {
+      return res.status(403).json({ success: false, error: 'This account is not a shopkeeper.' });
+    }
+
+    try {
+      await admin.auth().updateUser(targetUid, { password });
+    } catch (updateError) {
+      console.error('[admin-reset-shopkeeper-password] update failed:', updateError);
+      if (updateError && updateError.code === 'auth/user-not-found') {
+        return res.status(404).json({ success: false, error: 'Shopkeeper login was not found.' });
+      }
+      return res
+        .status(500)
+        .json({ success: false, error: 'Password could not be changed. Try again.' });
+    }
+
+    await targetSnap.ref.update({ password_reset_at: new Date().toISOString() });
+    console.log('[admin-reset-shopkeeper-password] password reset for uid', targetUid);
+    return res.json({ success: true, ok: true });
+  } catch (error) {
+    console.error('[admin-reset-shopkeeper-password] failed:', error);
+    return res
+      .status(500)
+      .json({ success: false, error: 'Password could not be changed. Try again.' });
+  }
+});
+
 // 404 for anything else (rewrites send every path here)
 
 /**
@@ -305,9 +381,11 @@ app.post('/api/notify-buyer', async (req, res) => {
 
 // 404 for anything else (rewrites send every path here)
 app.use((_req, res) => {
-  res
-    .status(404)
-    .json({ success: false, error: 'Not found. Use POST /api/send-notification or POST /api/notify-buyer.' });
+  res.status(404).json({
+      success: false,
+      error:
+        'Not found. Use POST /api/send-notification, POST /api/notify-buyer or POST /api/admin-reset-shopkeeper-password.',
+    });
 });
 
 // Malformed JSON body / unexpected errors -> clean JSON, never an HTML stack trace
