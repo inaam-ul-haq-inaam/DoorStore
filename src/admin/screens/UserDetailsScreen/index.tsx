@@ -18,6 +18,8 @@ const ROLE_LABEL: Record<string, string> = {
   buyer: 'Customer',
   admin: 'Admin',
   shopkeeper: 'Shopkeeper',
+  manager: 'Order Manager',
+  rider: 'Rider',
 };
 
 const formatDate = (ts: any): string => {
@@ -147,20 +149,17 @@ export const UserDetailsScreen = () => {
           </View>
         </View>
 
-        {user.address ? (
-          <>
-            <View style={styles.divider} />
-            <View style={styles.detailRow}>
-              <View style={styles.detailIcon}>
-                <Icon name="location-outline" size={18} color={colors.primaryDark} />
-              </View>
-              <View style={styles.detailTextGroup}>
-                <Text style={styles.detailLabel}>Address</Text>
-                <Text style={styles.detailValue}>{user.address}</Text>
-              </View>
-            </View>
-          </>
-        ) : null}
+        <View style={styles.divider} />
+
+        <View style={styles.detailRow}>
+          <View style={styles.detailIcon}>
+            <Icon name="location-outline" size={18} color={colors.primaryDark} />
+          </View>
+          <View style={styles.detailTextGroup}>
+            <Text style={styles.detailLabel}>Address</Text>
+            <Text style={styles.detailValue}>{user.address || 'Not provided'}</Text>
+          </View>
+        </View>
       </View>
     </ScrollView>
   );

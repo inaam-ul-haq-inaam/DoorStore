@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { View, Text, StyleSheet, FlatList, TouchableOpacity, Modal, ScrollView, SafeAreaView, TextInput, ActivityIndicator } from 'react-native';
 import Icon from 'react-native-vector-icons/Ionicons';
 import ViewShot from 'react-native-view-shot';
@@ -9,6 +9,8 @@ import { PrimaryButton } from '../../../components/PrimaryButton';
 import { ScreenLoader } from '../../../components/ScreenLoader';
 import { EmptyState } from '../../../components/EmptyState';
 import { formatOrderItemQuantity } from '../../../utils/itemQuantity';
+import { AssignRiderModal } from './AssignRiderModal';
+import { SectionsForward } from './SectionsForward';
 
 export const OrdersScreen = () => {
   const insets = useSafeAreaInsets();
@@ -29,8 +31,11 @@ export const OrdersScreen = () => {
     handleCancelOrder,
     viewRef,
     handleSaveReceipt,
-    handlePrintBill
+    handlePrintBill,
+    handleBackfillStoreIds
   } = useOrdersController();
+
+  const [assignOpen, setAssignOpen] = useState(false);
 
   const formattedStatus = status === 'on_delivery'
     ? 'On Delivery'
@@ -77,8 +82,15 @@ export const OrdersScreen = () => {
   return (
     <View style={styles.container}>
       <View style={styles.header}>
-        <Text style={styles.headerTitle}>{formattedStatus} Orders</Text>
-        <Text style={styles.headerSubtitle}>{orders.length} orders found</Text>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+          <View>
+            <Text style={styles.headerTitle}>{formattedStatus} Orders</Text>
+            <Text style={styles.headerSubtitle}>{orders.length} orders found</Text>
+          </View>
+          <TouchableOpacity onPress={handleBackfillStoreIds} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+            <Icon name="refresh-outline" size={22} color={colors.surface} />
+          </TouchableOpacity>
+        </View>
       </View>
 
       {loading ? (
@@ -198,11 +210,25 @@ export const OrdersScreen = () => {
                 </View>
               </View>
               </ViewShot>
+              <SectionsForward order={selectedOrder} />
             </ScrollView>
           )}
 
           {selectedOrder && status !== 'completed' && (
             <View style={[styles.modalBottomBar, { paddingBottom: insets.bottom + 20 }]}>
+              {status !== 'cancelled' && (
+                <TouchableOpacity
+                  style={[styles.saveReceiptBtn, { backgroundColor: colors.primary, marginBottom: 8 }]}
+                  onPress={() => setAssignOpen(true)}
+                >
+                  <Icon name="bicycle-outline" size={20} color="#FFF" />
+                  <Text style={styles.saveReceiptBtnText}>
+                    {selectedOrder?.order_sections?.length && selectedOrder.order_sections.every((s: any) => s.status === 'ready')
+                      ? 'Assign Rider'
+                      : 'Assign Rider Without Ready'}
+                  </Text>
+                </TouchableOpacity>
+              )}
               <View style={styles.actionButtonsRow}>
                 {status !== 'cancelled' && (
                   <TouchableOpacity 
@@ -241,6 +267,12 @@ export const OrdersScreen = () => {
           )}
         </SafeAreaView>
       </Modal>
+
+      <AssignRiderModal
+        visible={assignOpen}
+        order={selectedOrder}
+        onClose={() => setAssignOpen(false)}
+      />
 
     </View>
   );

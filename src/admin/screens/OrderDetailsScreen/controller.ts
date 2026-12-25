@@ -4,6 +4,7 @@ import { AdminDrawerParamList, AdminDrawerNavigationProp } from '../../../naviga
 import { firebaseDb } from '../../../services/firebase';
 import { Alert } from 'react-native';
 import { notifyBuyerOfStatusChange } from '../../../services/buyerNotification';
+import { acceptOrder } from '../../../services/orderActions';
 
 export const useOrderDetailsController = () => {
   const route = useRoute<RouteProp<AdminDrawerParamList, 'OrderDetail'>>();
@@ -146,9 +147,11 @@ export const useOrderDetailsController = () => {
 
     setIsUpdating(true);
     try {
-      await firebaseDb.collection('orders').doc(orderId).update({
-        status: newStatus
-      });
+      if (newStatus === 'pending') {
+        await acceptOrder(orderId, 'admin');
+      } else {
+        await firebaseDb.collection('orders').doc(orderId).update({ status: newStatus });
+      }
       // Buyer ko status change ki notification (fire-and-forget, kabhi throw nahi karta)
       notifyBuyerOfStatusChange(orderId, newStatus, orderDetails.customer_id);
     } catch (error) {

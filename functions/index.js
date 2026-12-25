@@ -71,12 +71,12 @@ exports.newOrderNotification = onDocumentCreated('orders/{orderId}', async (even
     throw error;
   }
 
-  // 2) Recipient validation (trusted backend): SIRF admin role docs ke tokens.
-  //    Buyers khud ko admin nahi bana sakte (firestore.rules), aur apne doc par
-  //    rakh kar bhi kabhi yahan shamil nahi honge kyunki query role par based hai.
+  // 2) Recipient validation (trusted backend): admin, shopkeeper aur Order
+  //    Manager role docs ke tokens. Buyers khud ko staff nahi bana sakte
+  //    (firestore.rules), aur query role par based hai.
   const adminsSnapshot = await db
     .collection('users')
-    .where('role', 'in', ['admin', 'shopkeeper'])
+    .where('role', 'in', ['admin', 'shopkeeper', 'manager'])
     .get();
 
   const targets = [];

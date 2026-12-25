@@ -39,7 +39,58 @@ export const STATUS_LABELS: Record<string, string> = {
   on_delivery: 'On Delivery',
   completed: 'Completed',
   cancelled: 'Cancelled',
+  // Order Manager flow ke naye status (Phase 1 — abhi koi tab in par nahi).
+  accepted: 'Accepted',
+  rejected: 'Rejected',
+  forwarded: 'Forwarded',
+  ready: 'Ready',
+  rider_assigned: 'Rider Assigned',
+  picked: 'On Delivery',
+  delivered: 'Delivered',
 };
+
+// ---------------------------------------------------------------------------
+// Order Manager category groups — order sirf in 3 me toda jata hai.
+// Product category ka naam `matches` me dhoonda jata hai (lowercase).
+// ---------------------------------------------------------------------------
+export interface CategoryGroupDef {
+  id: 'vegetables' | 'fruits' | 'meat';
+  label: string;
+  matches: string[];
+}
+
+export const CATEGORY_GROUPS: CategoryGroupDef[] = [
+  { id: 'vegetables', label: 'Sabzi', matches: ['vegetables', 'vegetable', 'sabzi', 'sabz'] },
+  { id: 'fruits', label: 'Fruit', matches: ['fruits', 'fruit', 'phal'] },
+  { id: 'meat', label: 'Gosht', matches: ['meat', 'gosht', 'chicken', 'mutton', 'beef'] },
+];
+
+// ---------------------------------------------------------------------------
+// Order Manager list tabs — har tab ek ya zyada status ko cover karta hai.
+// ---------------------------------------------------------------------------
+export interface OrderTabDef {
+  key: string;
+  label: string;
+  statuses: string[];
+}
+
+export const ORDER_TABS: OrderTabDef[] = [
+  { key: 'new', label: 'New', statuses: ['incoming'] },
+  {
+    key: 'in_progress',
+    label: 'In Progress',
+    statuses: ['pending', 'accepted', 'forwarded', 'rider_assigned', 'picked', 'on_delivery'],
+  },
+  { key: 'ready', label: 'Ready', statuses: ['ready'] },
+  { key: 'delivered', label: 'Delivered', statuses: ['completed', 'delivered'] },
+  { key: 'cancelled', label: 'Cancelled', statuses: ['cancelled', 'rejected'] },
+];
+
+/** Tab key se us ke statuses. Unknown key par khaali list. */
+export function statusesForTab(key: string): string[] {
+  const found = ORDER_TABS.find((t) => t.key === key);
+  return found ? found.statuses : [];
+}
 
 /** Roles allowed into the admin portal (same as app's AdminNavigator). */
 export const ADMIN_ROLES = ['admin', 'shopkeeper'];

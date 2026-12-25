@@ -20,21 +20,36 @@
 -keep class com.facebook.jni.** { *; }
 -dontwarn com.facebook.react.**
 
-# Firebase / Google Play services
+# Firebase / Google Play services + RN Firebase bridge
 -keep class com.google.firebase.** { *; }
 -keep class com.google.android.gms.** { *; }
+-keep class io.invertase.firebase.** { *; }
 -dontwarn com.google.firebase.**
 -dontwarn com.google.android.gms.**
+-dontwarn io.invertase.firebase.**
 
 # Notifee (push notification display)
--keep class com.notifee.** { *; }
--dontwarn com.notifee.**
+-keep class io.invertase.notifee.** { *; }
+-keep class app.notifee.** { *; }
+-dontwarn io.invertase.notifee.**
+-dontwarn app.notifee.**
 
-# Reanimated / Worklets / Screens / Gesture Handler (JNI callbacks)
+# Reanimated / Worklets / Screens / Gesture Handler / SafeArea (JNI callbacks)
 -keep class com.swmansion.reanimated.** { *; }
 -keep class com.swmansion.worklets.** { *; }
 -keep class com.swmansion.rnscreens.** { *; }
 -keep class com.swmansion.gesturehandler.** { *; }
+-keep class com.swmansion.common.** { *; }
+-keep class com.th3rdwave.safeareacontext.** { *; }
 
-# react-native-geolocation-service
--keep class com.agontuk.RNGeolocationService.** { *; }
+# AsyncStorage v3 (Room + SharedStorage)
+-keep class org.asyncstorage.** { *; }
+-keep class * extends androidx.room.RoomDatabase { *; }
+
+# Other React Native native modules
+-keep class com.agontuk.RNFusedLocation.** { *; }
+-keep class com.oblador.vectoricons.** { *; }
+-keep class com.reactnativecommunity.** { *; }
+-keep class com.imagepicker.** { *; }
+-keep class fr.greweb.reactnativeviewshot.** { *; }
+-keep class com.christopherdro.RNPrint.** { *; }

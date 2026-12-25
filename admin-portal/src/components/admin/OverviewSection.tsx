@@ -118,7 +118,13 @@ const OverviewSection: React.FC<Props> = ({ onGoTo }) => {
     let reviewCount = 0;
     orders.forEach((o) => {
       const status = o.status ?? '';
-      if (c[status] !== undefined) c[status] += 1;
+      const bucket =
+        status === 'accepted' || status === 'rider_assigned' || status === 'picked'
+          ? 'on_delivery'
+          : status === 'forwarded' || status === 'ready'
+            ? 'pending'
+            : status;
+      if (c[bucket] !== undefined) c[bucket] += 1;
       // Revenue = only COMPLETED orders (test/pending/cancelled excluded).
       if (o.status === 'completed' && typeof o.total_amount === 'number') {
         revenue += o.total_amount;

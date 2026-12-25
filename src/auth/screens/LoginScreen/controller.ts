@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import auth from '@react-native-firebase/auth';
 import { firebaseDb } from '../../../services/firebase';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 export type PhoneStatus = 'idle' | 'checking' | 'registered' | 'not_found';
 
@@ -65,6 +66,9 @@ export const useLoginController = () => {
       const fullNumber = `+92${phonePart1}${phonePart2}`;
       const email = `${fullNumber}@doorstore-app.com`;
 
+      // Buyer ko har fresh login pe city choose karwana hai — purani selection
+      // clear karo taake HomeScreen city picker show ho.
+      await AsyncStorage.removeItem('@selected_city_id');
       await auth().signInWithEmailAndPassword(email, password);
     } catch (e: any) {
       console.log('LOGIN ERROR:', e.code, e.message);

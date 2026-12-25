@@ -244,8 +244,8 @@ const DeliverySection: React.FC = () => {
       </Typography>
       {isSuperAdmin && (
         <Alert severity="info" sx={{ mb: 2 }}>
-          Es account par koi store assign nahi — ye settings legacy (shared)
-          doc par ja rahi hain. Multi-city me har admin ko `store_id` dena chahiye.
+          No store is assigned to this account — these settings go to the legacy (shared)
+          document. In multi-city mode, each admin must have a `store_id`.
         </Alert>
       )}
       {message && (

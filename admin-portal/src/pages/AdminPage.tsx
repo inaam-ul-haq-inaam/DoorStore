@@ -23,9 +23,12 @@ import OrdersSection from '@/components/admin/OrdersSection';
 import InventorySection from '@/components/admin/InventorySection';
 import CategoriesSection from '@/components/admin/CategoriesSection';
 import CustomersSection from '@/components/admin/CustomersSection';
+import CitiesSection from '@/components/admin/CitiesSection';
 import ReviewsSection from '@/components/admin/ReviewsSection';
 import DeliverySection from '@/components/admin/DeliverySection';
 import MessagesSection from '@/components/admin/MessagesSection';
+import SellersSection from '@/components/admin/SellersSection';
+import ShopkeeperPanel from '@/components/admin/ShopkeeperPanel';
 import {
   requestNotificationPermission,
   showNewOrderAlert,
@@ -38,9 +41,11 @@ const TABS = [
   { key: 'inventory', label: 'Inventory' },
   { key: 'categories', label: 'Categories' },
   { key: 'customers', label: 'Customers' },
+  { key: 'cities', label: 'Cities' },
   { key: 'reviews', label: 'Reviews' },
   { key: 'delivery', label: 'Delivery' },
   { key: 'messages', label: 'Messages' },
+  { key: 'sellers', label: 'Shopkeepers' },
 ];
 
 /**
@@ -162,12 +167,16 @@ const AdminPage: React.FC = () => {
         return <CategoriesSection />;
       case 'customers':
         return <CustomersSection userRole={userRole} />;
+      case 'cities':
+        return <CitiesSection />;
       case 'reviews':
         return <ReviewsSection />;
       case 'delivery':
         return <DeliverySection />;
       case 'messages':
         return <MessagesSection />;
+      case 'sellers':
+        return <SellersSection />;
       default:
         return null;
     }
@@ -203,22 +212,24 @@ const AdminPage: React.FC = () => {
             Logout
           </Button>
         </Toolbar>
-        <Tabs
-          value={tab}
-          onChange={(_, v) => setTab(v)}
-          variant="scrollable"
-          scrollButtons="auto"
-          sx={{ bgcolor: 'primary.dark' }}
-          TabIndicatorProps={{ sx: { height: 3 } }}
-        >
-          {TABS.map((t) => (
-            <Tab key={t.key} value={t.key} label={t.label} sx={{ color: '#fff' }} />
-          ))}
-        </Tabs>
+        {userRole !== 'shopkeeper' && (
+          <Tabs
+            value={tab}
+            onChange={(_, v) => setTab(v)}
+            variant="scrollable"
+            scrollButtons="auto"
+            sx={{ bgcolor: 'primary.dark' }}
+            TabIndicatorProps={{ sx: { height: 3 } }}
+          >
+            {TABS.map((t) => (
+              <Tab key={t.key} value={t.key} label={t.label} sx={{ color: '#fff' }} />
+            ))}
+          </Tabs>
+        )}
       </AppBar>
 
       <Container sx={{ py: 3 }} maxWidth="lg">
-        {renderSection()}
+        {userRole === 'shopkeeper' ? <ShopkeeperPanel /> : renderSection()}
       </Container>
     </Box>
   );

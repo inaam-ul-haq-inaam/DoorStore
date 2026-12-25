@@ -26,6 +26,7 @@ export const RegisterScreen = () => {
 
   const {
     fullName, setFullName,
+    role, setRole,
     phonePart1, handlePart1Change,
     phonePart2, handlePart2Change,
     password, setPassword,
@@ -81,6 +82,29 @@ export const RegisterScreen = () => {
               placeholderTextColor={colors.textMuted}
               autoCapitalize="words"
             />
+          </View>
+
+          {/* Account Type */}
+          <View style={styles.inputHeaderRow}>
+            <View style={styles.iconCircle}>
+              <Icon name="person" size={20} color={colors.primaryDark} />
+            </View>
+            <Text style={styles.label}>Account Type</Text>
+          </View>
+
+          <View style={styles.phoneRow}>
+            <TouchableOpacity
+              style={[styles.prefixBox, role === 'buyer' && { backgroundColor: colors.primaryDark, borderColor: colors.primaryDark }]}
+              onPress={() => setRole('buyer')}
+            >
+              <Text style={[styles.prefixText, role === 'buyer' && { color: '#FFF' }]}>Buyer</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.prefixBox, role === 'rider' && { backgroundColor: colors.primaryDark, borderColor: colors.primaryDark }]}
+              onPress={() => setRole('rider')}
+            >
+              <Text style={[styles.prefixText, role === 'rider' && { color: '#FFF' }]}>Rider</Text>
+            </TouchableOpacity>
           </View>
 
           {/* Phone Number */}

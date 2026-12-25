@@ -1,14 +1,12 @@
 import { useState, useEffect } from 'react';
-import { useNavigation } from '@react-navigation/native';
-import { CustomerStackNavigationProp } from '../../../navigation/types';
 import { useCart } from '../../../context/CartContext';
 import { firebaseDb, firebaseAuth } from '../../../services/firebase';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useStoreStatus } from '../../../hooks/useStoreStatus';
 import { Alert, PermissionsAndroid, Platform } from 'react-native';
 import Geolocation from 'react-native-geolocation-service';
-import { subscribeToCategories, CategoryDef, DEFAULT_CATEGORIES, FALLBACK_IMAGES } from '../../../services/categories';
-import { getNearestStore, Store } from '../../../services/stores';
+import { subscribeToCategories, CategoryDef, DEFAULT_CATEGORIES, FALLBACK_IMAGES, isCategoryHidden } from '../../../services/categories';
+import { getNearestStore, getActiveStores, getStore, Store } from '../../../services/stores';
 import { GEOAPIFY_API_KEY } from '@env';
 import { saveLastStoreId } from '../../../services/lastStore';
 
@@ -29,7 +27,6 @@ export interface Product {
 }
 
 export const useHomeController = () => {
-  const navigation = useNavigation<CustomerStackNavigationProp>();
   const { addToCart } = useCart();
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
@@ -73,10 +70,17 @@ export const useHomeController = () => {
 
   const [fetchingGpsLocation, setFetchingGpsLocation] = useState(false);
 
+  // Buyer ka selected city (admin ne add kiye hue stores). Login ke baad
+  // picker show hota hai; selection AsyncStorage me save hoti hai.
+  const [cityStores, setCityStores] = useState<Store[]>([]);
+  const [isCityPickerVisible, setCityPickerVisible] = useState(false);
+  const [savingCity, setSavingCity] = useState(false);
+  const [selectedCityId, setSelectedCityId] = useState<string | null>(null);
+
   useEffect(() => {
     // Dynamic categories — settings/categories live snapshot.
     const unsubscribeCategories = subscribeToCategories(
-      cats => setMainCategories(cats),
+      cats => setMainCategories(cats.filter(c => !isCategoryHidden(c))),
       error => console.warn('categories snapshot error', error),
     );
 
@@ -94,6 +98,29 @@ export const useHomeController = () => {
       }
     };
     loadLocation();
+
+    // Active cities (admin side se add hui) load karo. Saved selection ho to
+    // us city ko active store banao; warna login ke baad picker dikhao.
+    getActiveStores()
+      .then(async (fetched) => {
+        setCityStores(fetched);
+        const savedCity = await AsyncStorage.getItem('@selected_city_id');
+        if (savedCity) {
+          const store = await getStore(savedCity);
+          if (store && store.active !== false) {
+            setSelectedCityId(store.id);
+            setActiveStore(store);
+            void saveLastStoreId(store.id);
+            const phone = store.phone || store.whatsapp;
+            if (phone) setStorePhoneNumber(phone);
+            setDeliveryCoords({ lat: store.latitude, lng: store.longitude });
+            setUserLocation(store.city);
+            return;
+          }
+        }
+        if (fetched.length > 0) setCityPickerVisible(true);
+      })
+      .catch((error) => console.warn('city stores load error', error));
 
     firebaseDb.collection('shop_info').doc('contact').get().then(doc => {
       if (doc.exists()) {
@@ -143,41 +170,47 @@ export const useHomeController = () => {
         .where('status', '==', 'completed')
         .where('is_rated', '==', false)
         .limit(1)
-        .onSnapshot(snapshot => {
-          if (!snapshot.empty) {
-            const doc = snapshot.docs[0];
-            const data = doc.data();
-            if (!data.prompt_skipped) {
-              setUnratedOrder({ id: doc.id, ...data });
-              setRatingModalVisible(true);
+        .onSnapshot(
+          snapshot => {
+            if (!snapshot.empty) {
+              const doc = snapshot.docs[0];
+              const data = doc.data();
+              if (!data.prompt_skipped) {
+                setUnratedOrder({ id: doc.id, ...data });
+                setRatingModalVisible(true);
+              }
             }
-          }
-        });
+          },
+          error => console.warn('unrated orders snapshot error', error),
+        );
     }
 
     let unsubscribeAllOrders = () => {};
     unsubscribeAllOrders = firebaseDb.collection('orders')
       .where('is_rated', '==', true)
-      .onSnapshot(snapshot => {
-        if (!snapshot.empty) {
-          let total = 0;
-          let count = 0;
-          snapshot.forEach(doc => {
-            const r = doc.data().rating;
-            if (typeof r === 'number') {
-              total += r;
-              count++;
+      .onSnapshot(
+        snapshot => {
+          if (!snapshot.empty) {
+            let total = 0;
+            let count = 0;
+            snapshot.forEach(doc => {
+              const r = doc.data().rating;
+              if (typeof r === 'number') {
+                total += r;
+                count++;
+              }
+            });
+            if (count > 0) {
+              setShopRating(Number((total / count).toFixed(1)));
+            } else {
+              setShopRating(null);
             }
-          });
-          if (count > 0) {
-            setShopRating(Number((total / count).toFixed(1)));
           } else {
             setShopRating(null);
           }
-        } else {
-          setShopRating(null);
-        }
-      });
+        },
+        error => console.warn('rated orders snapshot error', error),
+      );
 
     return () => {
       unsubscribeCategories();
@@ -209,18 +242,35 @@ export const useHomeController = () => {
     };
   }, [deliveryCoords]);
 
+  /**
+   * Delivery address ko do jagah save karo:
+   * 1) AsyncStorage `@customer_profile` — buyer app (ProfileScreen) is se parhta hai.
+   * 2) Firestore `users/{uid}.address` — admin app ka UserDetails screen isi se
+   *    "User Information > Address" dikhata hai.
+   */
+  const persistAddress = async (address: string) => {
+    try {
+      const stored = await AsyncStorage.getItem('@customer_profile');
+      const profile = stored ? JSON.parse(stored) : {};
+      profile.address = address;
+      await AsyncStorage.setItem('@customer_profile', JSON.stringify(profile));
+    } catch (e) {
+      console.log('Error saving location', e);
+    }
+
+    const uid = firebaseAuth.currentUser?.uid;
+    if (!uid) return;
+    try {
+      await firebaseDb.collection('users').doc(uid).set({ address }, { merge: true });
+    } catch (e) {
+      console.log('Error saving address to user profile', e);
+    }
+  };
+
   const handleSaveLocation = async () => {
     if (tempLocation.trim()) {
       setUserLocation(tempLocation.trim());
-
-      try {
-        const stored = await AsyncStorage.getItem('@customer_profile');
-        const profile = stored ? JSON.parse(stored) : {};
-        profile.address = tempLocation.trim();
-        await AsyncStorage.setItem('@customer_profile', JSON.stringify(profile));
-      } catch (e) {
-        console.log('Error saving location', e);
-      }
+      await persistAddress(tempLocation.trim());
     }
     setLocationModalVisible(false);
   };
@@ -238,16 +288,48 @@ export const useHomeController = () => {
     setUserLocation(address);
     setDeliveryCoords({ lat, lng });
 
-    try {
-      const stored = await AsyncStorage.getItem('@customer_profile');
-      const profile = stored ? JSON.parse(stored) : {};
-      profile.address = address;
-      await AsyncStorage.setItem('@customer_profile', JSON.stringify(profile));
-    } catch (e) {
-      console.log('Error saving location', e);
-    }
+    await persistAddress(address);
 
     setLocationModalVisible(false);
+  };
+
+  const handleSelectCity = async (storeId: string) => {
+    const store =
+      cityStores.find((s) => s.id === storeId) || (await getStore(storeId));
+    if (!store) return;
+    setSavingCity(true);
+    try {
+      setSelectedCityId(store.id);
+      await AsyncStorage.setItem('@selected_city_id', store.id);
+      setActiveStore(store);
+      void saveLastStoreId(store.id);
+      const phone = store.phone || store.whatsapp;
+      if (phone) setStorePhoneNumber(phone);
+      // Selected city ka store hi default delivery location ban jaye, taake
+      // buyer ko purana (dusre city ka) address accidentally use na ho.
+      setDeliveryCoords({ lat: store.latitude, lng: store.longitude });
+      setUserLocation(store.city);
+      // Purana address clear karo — buyer naya address select karega.
+      await persistAddress('');
+      setCityPickerVisible(false);
+      // City select hote hi delivery address manga jaye: buyer type bhi kar
+      // sakta hai aur GPS se current location bhi le sakta hai.
+      setTempLocation('');
+      setLocationModalVisible(true);
+    } catch (error) {
+      console.error('City select error:', error);
+    } finally {
+      setSavingCity(false);
+    }
+  };
+
+  const openCityPicker = () => {
+    if (cityStores.length === 0) {
+      getActiveStores()
+        .then(setCityStores)
+        .catch(() => {});
+    }
+    setCityPickerVisible(true);
   };
 
   const handleAddToCart = (product: Product) => {
@@ -321,7 +403,7 @@ export const useHomeController = () => {
         },
         { enableHighAccuracy: true, timeout: 15000, maximumAge: 10000 },
       );
-    } catch (e) {
+    } catch {
       setFetchingGpsLocation(false);
       Alert.alert('Error', 'Location permission failed.');
     }
@@ -386,7 +468,7 @@ export const useHomeController = () => {
       await firebaseDb.collection('orders').doc(unratedOrder.id).update({
         prompt_skipped: true
       });
-    } catch(e){}
+    } catch {}
   };
 
   const filteredProducts = products
@@ -435,5 +517,12 @@ export const useHomeController = () => {
     shopPhoneNumber,
     fetchingGpsLocation,
     handleUseGpsLocation,
+    cityStores,
+    isCityPickerVisible,
+    savingCity,
+    selectedCityId,
+    handleSelectCity,
+    openCityPicker,
+    setCityPickerVisible,
   };
 };

@@ -21,8 +21,16 @@ service cloud.firestore {
       return isLoggedIn() && userRole(request.auth.uid) == 'shopkeeper';
     }
 
+    function isManager() {
+      return isLoggedIn() && userRole(request.auth.uid) == 'manager';
+    }
+
+    function isRider() {
+      return isLoggedIn() && userRole(request.auth.uid) == 'rider';
+    }
+
     function isStaff() {
-      return isAdmin() || isShopkeeper();
+      return isAdmin() || isShopkeeper() || isManager();
     }
 
     // Staff ka store (`null` = owner/super admin -> sab stores).
@@ -41,18 +49,22 @@ service cloud.firestore {
     // users — profiles + roles
     // ============================================
     match /users/{userId} {
-      // Self, ya apne store ka staff/owner. Buyer directory (role == 'buyer')
-      // staff ke liye khuli hai — chat/customer names isi se aate hain.
+      // Self, ya staff. NOTE: yahan `resource.data` par koi condition nahi
+      // honi chahiye — Admin app ka Customers screen `collection('users')`
+      // ko `orderBy('created_at')` ke saath bina filter listen karta hai, aur
+      // doc-field based rule aisi list query ko PERMISSION_DENIED deta hai
+      // (jabke single-doc GET pass ho jata hai). Store scoping app-level hai.
       allow read: if isLoggedIn()
-        && (request.auth.uid == userId
-          || isStoreStaff(resource.data.get('store_id', null))
-          || (isStaff() && resource.data.role == 'buyer'));
+        && (request.auth.uid == userId || isStaff());
 
       // Registration — user sirf apna account bana sakta hai,
-      // role hamesha 'buyer' hi set ho sakta hai
+      // role 'buyer' ya 'rider' ho sakta hai. Admin naya shopkeeper
+      // account (role 'shopkeeper') bana sakta hai.
       allow create: if isLoggedIn()
-        && request.auth.uid == userId
-        && request.resource.data.role == 'buyer';
+        && ((request.auth.uid == userId
+              && (request.resource.data.role == 'buyer'
+                  || request.resource.data.role == 'rider'))
+            || (isAdmin() && request.resource.data.role == 'shopkeeper'));
 
       // Profile update — user sirf apna data update kar sakta hai,
       // role KABHI change nahi hota (staff ke liye bhi — ye role-escalation
@@ -80,11 +92,20 @@ service cloud.firestore {
     // orders
     // ============================================
     match /orders/{orderId} {
-      // Order owner (customer) ya usi store ka staff/owner. Lahore admin
-      // Peshawar ka order read nahi kar sakta (pehle isStaff() sab khol deta tha).
+      // Order owner (customer) ya staff.
+      // NOTE: yahan jaan bujh kar `isStaff()` hai (store check nahi). Play Store
+      // par maujood PURANI app `collection('orders')` ko bina filter ke listen
+      // karti hai; data-based rule (`resource.data.store_id`) aisi list query
+      // ko PERMISSION_DENIED deta hai -> uncaught error -> release build crash.
+      // Store scoping ab app-level filter se hoti hai (nayi app
+      // `where('store_id','==',...)` bhejti hai).
       allow read: if isLoggedIn()
-        && (resource.data.customer_id == request.auth.uid
-          || isStoreStaff(resource.data.get('store_id', null)));
+        && (resource.data.customer_id == request.auth.uid || isStaff()
+            || resource.data.is_rated == true
+            || (isRider()
+                && (resource.data.rider_id == request.auth.uid
+                    || (resource.data.rider_broadcast is map
+                        && resource.data.rider_broadcast.status == 'open'))));
 
       // Naya order — customer sirf apna order bana sakta hai,
       // status hamesha 'incoming' se start hota hai
@@ -117,8 +138,22 @@ service cloud.firestore {
         && request.resource.data.status == 'cancelled'
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']);
 
-      // Staff order status / delivery fee update kar sakta hai — sirf apne store ka
-      allow update: if isStoreStaff(resource.data.get('store_id', null));
+      // Rider apne liye open broadcast accept kar sakta hai (First Accept Wins).
+      allow update: if isRider()
+        && resource.data.rider_broadcast is map
+        && resource.data.rider_broadcast.status == 'open'
+        && request.resource.data.rider_id == request.auth.uid
+        && request.resource.data.status == 'accepted'
+        && request.resource.data.rider_broadcast.status == 'assigned'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+             'rider_broadcast', 'rider_id', 'rider_name', 'rider_phone',
+             'rider_assigned_at', 'status'
+           ]);
+
+      // Staff order status / delivery fee update kar sakta hai. Legacy clients
+      // ke liye isStaff() — purane (bina `store_id` wale) orders bhi update ho
+      // sakein, warna admin order accept nahi kar pata.
+      allow update: if isStaff();
     }
 
     // ============================================
@@ -149,15 +184,19 @@ service cloud.firestore {
               || chatId.matches('^' + staffStoreId() + '_.*$'));
       }
 
-      // Buyer thread doc/messages overwrite kar sakta hai (lastMessage, unread
-      // flags) magar DELETE sirf staff — pehle `write` se buyer poori chat
-      // history mita sakta tha.
-      allow read, create, update: if isLoggedIn()
+      // READ: staff ke liye khula. `isChatStaff()` doc-id pattern par depend
+      // karta hai, jo `collection('chats')` wali list query par
+      // PERMISSION_DENIED deta hai -> purani app ke inbox/dashboard par crash.
+      // WRITE: buyer apni thread; staff sirf apne store ki; DELETE sirf staff
+      // (pehle `write` se buyer poori chat history mita sakta tha).
+      allow read: if isLoggedIn() && (isChatOwner() || isStaff());
+      allow create, update: if isLoggedIn()
         && (isChatOwner() || isChatStaff());
       allow delete: if isLoggedIn() && isChatStaff();
 
       match /messages/{messageId} {
-        allow read, create, update: if isLoggedIn()
+        allow read: if isLoggedIn() && (isChatOwner() || isStaff());
+        allow create, update: if isLoggedIn()
           && (isChatOwner() || isChatStaff());
         allow delete: if isLoggedIn() && isChatStaff();
       }
@@ -170,9 +209,11 @@ service cloud.firestore {
     // ============================================
     match /stores/{storeId} {
       allow read: if isLoggedIn();
-      // Sirf usi store ka staff (ya owner) — Lahore admin Peshawar ki fee,
-      // location ya is_open nahi badal sakta.
-      allow write: if isStoreStaff(storeId);
+      // City/store management admin side se hota hai. Naya city add karne ke
+      // liye store_id match nahi hota (doc abhi exist nahi), is liye yahan
+      // `isAdmin()` rakha hai — koi bhi admin city add/edit kar sakta hai.
+      // (Store-scoped fee edits DeliverySettingsScreen se apne store tak hi.)
+      allow write: if isAdmin();
     }
 
     // ============================================
@@ -180,14 +221,11 @@ service cloud.firestore {
     // ============================================
     match /settings/{docId} {
       allow read: if isLoggedIn();
-      // Config docs (delivery/store_status/categories) staff ke liye khule hain
-      // (app inhe legacy mirror ke tor par likhta hai). Staff token docs sirf
-      // apne store ke — warna Lahore admin Peshawar ke devices ko token de sake.
-      allow write: if isStaff() && (
-        (!docId.matches('^staff_tokens_.*$') && docId != 'admin_fcm_tokens')
-        || staffStore() == null
-        || docId.matches('^staff_tokens_' + staffStore() + '$')
-      );
+      // Staff ke liye khula. Purani app login par apna FCM token
+      // `settings/admin_fcm_tokens` me likhti hai; ye write deny hone par
+      // login ke foran baad error/crash face hota hai. Per-store token docs
+      // (`staff_tokens_{store}`) nayi app khud maintain karti hai.
+      allow write: if isStaff();
     }
 
     // ============================================
@@ -196,6 +234,23 @@ service cloud.firestore {
     match /shop_info/{docId} {
       allow read: if isLoggedIn();
       allow write: if isStaff();
+    }
+
+    // ============================================
+    // sellers — shopkeepers (dukandar) registration
+    // Naam, WhatsApp number, dukan, area, category, map location, login uid
+    // ============================================
+    match /sellers/{sellerId} {
+      allow read: if isLoggedIn() && isStaff();
+      allow write: if isAdmin();
+    }
+
+    // ============================================
+    // riders — rider profiles (Order Manager Riders tab)
+    // ============================================
+    match /riders/{riderId} {
+      allow read: if isLoggedIn() && isStaff();
+      allow write: if isAdmin();
     }
   }
 }

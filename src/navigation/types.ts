@@ -43,6 +43,9 @@ export type AdminDrawerParamList = {
   AdminReviews: undefined;
   UsersList: undefined;
   UserDetails: { userId: string };
+  Cities: undefined;
+  Sellers: undefined;
+  ShopkeeperPanel: undefined;
 };
 
 export type AuthStackParamList = {
@@ -57,6 +60,8 @@ export type RootStackParamList = {
   AuthStack: NavigatorScreenParams<AuthStackParamList>;
   CustomerApp: NavigatorScreenParams<CustomerStackParamList>;
   AdminApp: NavigatorScreenParams<AdminDrawerParamList>;
+  ManagerApp: undefined;
+  RiderApp: undefined;
 };
 
 export type RootStackNavigationProp = NativeStackNavigationProp<RootStackParamList>;

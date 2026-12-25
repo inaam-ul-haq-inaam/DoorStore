@@ -44,8 +44,11 @@ export const useAdminDashboardController = () => {
         const data = doc.data();
         if (data.status === 'incoming') incoming++;
         if (data.status === 'pending') pending++;
+        if (data.status === 'accepted') onDelivery++;
         if (data.status === 'on_delivery') onDelivery++;
         if (data.status === 'completed') completed++;
+        if (data.status === 'forwarded' || data.status === 'ready') pending++;
+        if (data.status === 'rider_assigned' || data.status === 'picked') onDelivery++;
 
         if (data.is_rated && typeof data.rating === 'number') {
           totalRatingValue += data.rating;

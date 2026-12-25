@@ -9,6 +9,7 @@ export type PhoneStatus = 'idle' | 'checking' | 'registered' | 'available';
 export const useRegisterController = () => {
   const { refreshProfile } = useAuth();
   const [fullName, setFullName] = useState('');
+  const [role, setRole] = useState<'buyer' | 'rider'>('buyer');
   const [phonePart1, setPhonePart1] = useState('');
   const [phonePart2, setPhonePart2] = useState('');
   const [password, setPassword] = useState('');
@@ -91,7 +92,7 @@ export const useRegisterController = () => {
       await firebaseDb.collection('users').doc(userCredential.user.uid).set({
         full_name: fullName.trim(),
         phone: fullNumber,
-        role: 'buyer',
+        role,
         created_at: firestore.FieldValue.serverTimestamp(),
       }, { merge: true });
 
@@ -119,6 +120,7 @@ export const useRegisterController = () => {
 
   return {
     fullName, setFullName,
+    role, setRole,
     phonePart1, handlePart1Change,
     phonePart2, handlePart2Change,
     password, setPassword,

@@ -25,7 +25,7 @@ export const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     flex: 1,
-    marginRight: 10,
+    marginRight: 8,
   },
   avatar: {
     width: 45,
@@ -35,25 +35,29 @@ export const styles = StyleSheet.create({
     borderWidth: 2,
     borderColor: colors.surface,
   },
+  avatarTiny: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    marginRight: spacing.xs,
+    borderWidth: 2,
+    borderColor: colors.surface,
+  },
   greetingContainer: {
     justifyContent: 'center',
     flex: 1,
   },
   greetingText: {
     color: colors.surface,
-    fontSize: 16,
+    fontSize: 14,
     fontWeight: 'bold',
+    marginBottom: 1,
   },
-  locationRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: 2,
-  },
-  locationText: {
+  greetingSubtitle: {
     color: colors.primaryLight,
-    fontSize: 12,
-    fontWeight: '500',
-    flexShrink: 1,
+    fontSize: 11,
+    fontWeight: '600',
+    marginTop: 1,
   },
   bellButton: {
     padding: spacing.xs,
@@ -133,4 +137,34 @@ export const styles = StyleSheet.create({
     paddingHorizontal: 6,
     paddingBottom: 84,
   },
+  cityButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(255,255,255,0.15)',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 14,
+    marginRight: 6,
+    maxWidth: 110,
+  },
+  cityButtonText: {
+    color: colors.surface,
+    fontSize: 11,
+    fontWeight: '700',
+    marginLeft: 3,
+  },
+  cityOption: {
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+    borderRadius: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    marginBottom: 8,
+  },
+  cityOptionSelected: {
+    borderColor: colors.primaryDark,
+    backgroundColor: '#EBF4F0',
+  },
+  cityOptionText: { fontSize: 16, fontWeight: '700', color: colors.textMain },
+  cityOptionSub: { fontSize: 11, color: colors.textMuted, marginTop: 2 },
 });

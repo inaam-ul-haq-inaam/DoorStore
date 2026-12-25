@@ -30,6 +30,13 @@ export const OrdersScreen = () => {
       case 'accepted': 
       case 'on_delivery':
         return { backgroundColor: '#3B82F6' }; 
+      case 'forwarded':
+      case 'ready':
+      case 'rider_assigned':
+      case 'picked':
+        return { backgroundColor: '#3B82F6' };
+      case 'rejected':
+        return { backgroundColor: '#EF4444' };
       case 'completed':
       case 'delivered':
         return { backgroundColor: '#10B981' }; 
@@ -45,6 +52,12 @@ export const OrdersScreen = () => {
       case 'incoming': return 'Pending';
       case 'pending': return 'Accepted';
       case 'on_delivery': return 'On the Way';
+      case 'forwarded': return 'Forwarded to Seller';
+      case 'ready': return 'Ready';
+      case 'accepted': return 'Accepted';
+      case 'rider_assigned': return 'Rider Assigned';
+      case 'picked': return 'On the Way';
+      case 'rejected': return 'Rejected';
       case 'completed': return 'Received';
       case 'cancelled': return 'Cancelled';
       default: return status.charAt(0).toUpperCase() + status.slice(1);
@@ -195,12 +208,12 @@ export const OrdersScreen = () => {
                 <View style={styles.trackingTimeline}>
                   <TrackingStep active title="Order Placed" description="We received your order." />
                   <TrackingStep
-                    active={['pending', 'on_delivery', 'completed'].includes(trackingOrder.status)}
+                    active={['pending', 'accepted', 'on_delivery', 'completed'].includes(trackingOrder.status)}
                     title="Accepted"
                     description="The shopkeeper accepted your order."
                   />
                   <TrackingStep
-                    active={['on_delivery', 'completed'].includes(trackingOrder.status)}
+                    active={['accepted', 'on_delivery', 'completed'].includes(trackingOrder.status)}
                     title="On the Way"
                     description="Your order is on the way."
                   />

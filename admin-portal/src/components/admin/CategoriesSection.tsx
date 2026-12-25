@@ -161,7 +161,7 @@ const CategoriesSection: React.FC = () => {
   const deleteMain = async (c: CategoryDef) => {
     const subs = c.subcategories?.length ?? 0;
     if (!window.confirm(
-      `Delete category "${c.name}"${subs ? ` aur iski ${subs} subcategories` : ''}? Products isi category mein reh jayenge — unki re-categorization baad mein karni paregi.`
+      `Delete category "${c.name}"${subs ? ` and its ${subs} subcategories` : ''}? Products in this category will stay, but they must be re-categorized later.`
     )) return;
     await persist(list.filter((x) => x.id !== c.id));
   };
@@ -263,9 +263,9 @@ const CategoriesSection: React.FC = () => {
       </Box>
 
       <Alert severity="info" sx={{ mb: 2 }}>
-        Ye categories mobile app ko dynamic update milne ke baad yahin se read hongi — abhi
-        product dialogs aur filters isay use kar rahe hain. Subcategories wahan dikhengi
-        jahan defined hain (Grocery, Household & Cleaning, Personal Care).
+        These categories are read from here after the mobile app gets a dynamic update. For now,
+        product dialogs and filters use them. Subcategories appear where they are defined
+        (Grocery, Household & Cleaning, Personal Care).
       </Alert>
 
       {error && (

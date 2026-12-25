@@ -8,6 +8,8 @@ import { useAuth } from '../context/AuthContext';
 
 import { CustomerNavigator } from '../customer/navigation/CustomerNavigator';
 import { AdminNavigator } from '../admin/navigation/AdminNavigator';
+import { ManagerNavigator } from '../manager/ManagerNavigator';
+import { RiderNavigator } from '../rider/RiderNavigator';
 import { AuthNavigator } from '../auth/navigation/AuthNavigator';
 
 import { OnboardingScreen } from '../onboarding/screens/OnboardingScreen';
@@ -60,7 +62,7 @@ export const AppNavigator = () => {
     <NavigationContainer ref={navigationRef}>
       <Stack.Navigator 
         screenOptions={{ headerShown: false, animation: 'fade' }}
-        initialRouteName={isFirstLaunch ? "Onboarding" : (!user || !userProfile?.full_name) ? "AuthStack" : (userProfile?.role === 'admin' || userProfile?.role === 'shopkeeper') ? "AdminApp" : "CustomerApp"}
+        initialRouteName={isFirstLaunch ? "Onboarding" : (!user || !userProfile?.full_name) ? "AuthStack" : userProfile?.role === 'manager' ? "ManagerApp" : userProfile?.role === 'rider' ? "RiderApp" : (userProfile?.role === 'admin' || userProfile?.role === 'shopkeeper') ? "AdminApp" : "CustomerApp"}
       >
 
         {(!user || !userProfile?.full_name) && (
@@ -73,7 +75,13 @@ export const AppNavigator = () => {
         {user && userProfile?.full_name && (userProfile.role === 'admin' || userProfile.role === 'shopkeeper') && (
           <Stack.Screen name="AdminApp" component={AdminNavigator} />
         )}
-        {user && userProfile?.full_name && (userProfile.role !== 'admin' && userProfile.role !== 'shopkeeper') && (
+        {user && userProfile?.full_name && userProfile.role === 'manager' && (
+          <Stack.Screen name="ManagerApp" component={ManagerNavigator} />
+        )}
+        {user && userProfile?.full_name && userProfile.role === 'rider' && (
+          <Stack.Screen name="RiderApp" component={RiderNavigator} />
+        )}
+        {user && userProfile?.full_name && (userProfile.role !== 'admin' && userProfile.role !== 'shopkeeper' && userProfile.role !== 'manager') && (
           <Stack.Screen name="CustomerApp" component={CustomerNavigator} />
         )}
       </Stack.Navigator>

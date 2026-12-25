@@ -314,6 +314,47 @@ export const readStoreConfig = async (
   };
 };
 
+/**
+ * Admin ke liye: saare stores (active + inactive) — city management screen.
+ * Buyer app `getActiveStores()` use karta hai (sirf active).
+ */
+export const getAllStores = async (
+  options: { timeoutMs?: number } = {},
+): Promise<Store[]> => {
+  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const snapshot = await withTimeout(
+    firebaseDb.collection(COLLECTION).get(),
+    timeoutMs,
+  );
+
+  const stores = snapshot.docs
+    .map((doc) => normalizeStore(doc.id, doc.data()))
+    .filter((store): store is Store => store !== null)
+    .sort((a, b) => a.city.localeCompare(b.city));
+
+  return stores;
+};
+
+/**
+ * Admin: city/store create ya update. `storeId` slug hota hai (`lahore`,
+ * `peshawar`). Merge write — partial update ke liye bhi use ho sakta hai.
+ * Cache invalidate karta hai taake buyer/admin ko foran nayi value mile.
+ */
+export const saveStore = async (
+  storeId: string,
+  patch: Partial<StoreDoc> & Record<string, any>,
+): Promise<void> => {
+  const id = String(storeId || '').trim();
+  if (!id) throw new Error('storeId required');
+
+  await firebaseDb
+    .collection(COLLECTION)
+    .doc(id)
+    .set({ ...patch, updated_at: new Date().toISOString() }, { merge: true });
+
+  clearStoresCache();
+};
+
 /** Cache clear — store settings save karne ke baad call karo. */
 export const clearStoresCache = (): void => {
   activeStoresCache = null;

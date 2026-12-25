@@ -15,7 +15,7 @@ import { spacing } from '../../../theme/spacing';
 import { PrimaryButton } from '../../../components/PrimaryButton';
 import { ScreenLoader } from '../../../components/ScreenLoader';
 import { useCategoriesController } from './controller';
-import { CategoryDef } from '../../../services/categories';
+import { CategoryDef, isCategoryHidden } from '../../../services/categories';
 
 /**
  * Categories manager (portal ke CategoriesSection ka mobile equivalent):
@@ -73,6 +73,7 @@ export const CategoriesScreen = () => {
     handleSave,
     handleDeleteMain,
     handleDeleteSub,
+    handleToggleHide,
   } = useCategoriesController();
 
   if (loading) {
@@ -96,8 +97,7 @@ export const CategoriesScreen = () => {
         <View style={styles.infoBox}>
           <Icon name="information-circle-outline" size={16} color={colors.primaryDark} />
           <Text style={styles.infoText}>
-            Ye categories buyer app ko live milti hain — yahan koi tabdeeli app
-            update ke baghair foran app mein aa jayegi.
+            These categories go live to the buyer app. Any change here appears in the app at once, without an app update.
           </Text>
         </View>
 
@@ -111,6 +111,9 @@ export const CategoriesScreen = () => {
                   <Text style={styles.catName} numberOfLines={1}>
                     {cat.name}
                   </Text>
+                  {isCategoryHidden(cat) && (
+                    <Text style={styles.hiddenBadge}>Hidden</Text>
+                  )}
                   {subs.length > 0 && (
                     <Text style={styles.subCount}>{subs.length} subcategories</Text>
                   )}
@@ -124,6 +127,15 @@ export const CategoriesScreen = () => {
                 >
                   <Icon name="create-outline" size={14} color={colors.primaryDark} />
                   <Text style={styles.smallBtnText}>Edit</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.smallBtn, styles.smallBtnOutline]}
+                  onPress={() => handleToggleHide(cat)}
+                >
+                  <Icon name={isCategoryHidden(cat) ? 'eye-outline' : 'eye-off-outline'} size={14} color={colors.primaryDark} />
+                  <Text style={styles.smallBtnText}>
+                    {isCategoryHidden(cat) ? 'Show' : 'Hide'}
+                  </Text>
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={[styles.smallBtn, styles.smallBtnDanger]}
@@ -294,6 +306,17 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: colors.textMuted,
     marginTop: 2,
+  },
+  hiddenBadge: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#B45309',
+    backgroundColor: '#FFFBEB',
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 8,
+    marginTop: 4,
+    alignSelf: 'flex-start',
   },
   actionRow: {
     flexDirection: 'row',

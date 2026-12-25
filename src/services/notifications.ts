@@ -22,9 +22,9 @@ import { navigationRef } from '../navigation/navigationRef';
 
 export const NOTIFICATIONS_CHANNEL_ID = 'orders';
 
-/** Admin aur shopkeeper dono devices ko new-order notification milna chahiye */
+/** Admin, shopkeeper aur Order Manager devices ko new-order notification milna chahiye */
 const isEligibleRole = (role?: string): boolean =>
-  role === 'admin' || role === 'shopkeeper';
+  role === 'admin' || role === 'shopkeeper' || role === 'manager';
 
 /** Buyers bhi apne status-update notifications ke liye push par register hote hain. */
 const canRegisterPush = (role?: string): boolean =>
@@ -296,6 +296,8 @@ async function displayForegroundNotification(
 
 function navigateToOrder(orderId: string): void {
   const buyerTap = currentRole === 'buyer';
+  const managerTap = currentRole === 'manager';
+  const riderTap = currentRole === 'rider';
   // Terminated → cold start par NavigationContainer ready + role registration
   // (AuthContext profile load) dono der se ho sakte hain — bounded wait (~6s).
   let attemptsLeft = 20;
@@ -311,6 +313,12 @@ function navigateToOrder(orderId: string): void {
       // Buyer apni orders list par le jao (customer stack → Orders tab)
       navigationRef.navigate('CustomerApp', { screen: 'MainTabs', params: { screen: 'Orders' } });
       log('opened buyer orders from notification:', orderId);
+    } else if (managerTap) {
+      navigationRef.navigate('ManagerApp');
+      log('opened manager app from notification:', orderId);
+    } else if (riderTap) {
+      navigationRef.navigate('RiderApp');
+      log('opened rider app from notification:', orderId);
     } else {
       navigationRef.navigate('AdminApp', {
         screen: 'OrderDetail',

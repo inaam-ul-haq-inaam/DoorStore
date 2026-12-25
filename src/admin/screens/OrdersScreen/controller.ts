@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useRoute, RouteProp } from '@react-navigation/native';
 import { firebaseDb } from '../../../services/firebase';
+import { acceptOrder as acceptOrderTx } from '../../../services/orderActions';
 import { AdminDrawerParamList } from '../../../navigation/types';
 import { useShopLocationCache } from '../../../hooks/useShopLocationCache';
 import { useOrdersFetch } from '../../../hooks/useOrdersFetch';
@@ -14,6 +15,7 @@ import { notifyBuyerOfStatusChange } from '../../../services/buyerNotification';
 import { formatOrderItemQuantity } from '../../../utils/itemQuantity';
 import { storeDisplayFromOrder } from '../../../services/storeDisplay';
 import { useAdminStore } from '../../../hooks/useAdminStore';
+import { getNearestStore } from '../../../services/stores';
 
 type OrdersScreenRouteProp = RouteProp<AdminDrawerParamList, 'OrdersList'>;
 
@@ -33,6 +35,10 @@ export interface Order {
   store_name?: string;
   store_city?: string;
   store_phone?: string | null;
+  // Order Manager flow (Phase 1)
+  payment_type?: 'cod' | 'advance';
+  order_categories?: string[];
+  order_sections?: any[];
 }
 
 export const useOrdersController = () => {
@@ -48,7 +54,11 @@ export const useOrdersController = () => {
   const { orders, loading } = useOrdersFetch<Order>({
     filters: [
       ...(storeId ? [{ field: 'store_id', operator: '==', value: storeId }] : []),
-      { field: 'status', operator: '==', value: status },
+      ...(status === 'pending'
+        ? [{ field: 'status', operator: 'in', value: ['pending', 'forwarded', 'ready'] }]
+        : status === 'on_delivery'
+          ? [{ field: 'status', operator: 'in', value: ['accepted', 'rider_assigned', 'picked', 'on_delivery'] }]
+          : [{ field: 'status', operator: '==', value: status }]),
     ],
   });
 
@@ -110,13 +120,18 @@ export const useOrdersController = () => {
 
   const updateOrderStatus = async (orderId: string, newStatus: string) => {
     try {
-      await firebaseDb.collection('orders').doc(orderId).update({ status: newStatus });
+      if (newStatus === 'pending') {
+        // Accept: admin aur Order Manager dono kar sakte hain (transaction).
+        await acceptOrderTx(orderId, 'admin');
+      } else {
+        await firebaseDb.collection('orders').doc(orderId).update({ status: newStatus });
+      }
       // Buyer ko status change ki notification (fire-and-forget, kabhi throw nahi karta)
       notifyBuyerOfStatusChange(orderId, newStatus, selectedOrder?.customer_id);
       setSelectedOrder(null); 
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error updating order status', error);
-      Alert.alert('Error', 'Failed to update order status');
+      Alert.alert('Order Status', error?.message || 'Failed to update order status');
     }
   };
 
@@ -530,6 +545,60 @@ export const useOrdersController = () => {
     }
   };
 
+  /**
+   * Old orders (jo store_id ke bina bane) ko nearest active store se backfill
+   * karta hai. Production data change hai, isliye confirmation mandatory.
+   */
+  const handleBackfillStoreIds = () => {
+    Alert.alert(
+      'Backfill store_id?',
+      'Ye old orders (bina store_id) ko unke delivery coordinates se nearest active store assign karega. Continue?',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Backfill',
+          onPress: async () => {
+            try {
+              const snap = await firebaseDb.collection('orders').get();
+              const candidates = snap.docs.filter((d) => {
+                const data = d.data() as any;
+                return !data?.store_id;
+              });
+
+              let updated = 0;
+              let skipped = 0;
+              for (const docSnap of candidates) {
+                const data = docSnap.data() as any;
+                const lat = data?.delivery_lat;
+                const lng = data?.delivery_lng;
+                if (typeof lat !== 'number' || typeof lng !== 'number') {
+                  skipped += 1;
+                  continue;
+                }
+                const match = await getNearestStore(lat, lng);
+                if (!match?.store) {
+                  skipped += 1;
+                  continue;
+                }
+                await firebaseDb.collection('orders').doc(docSnap.id).update({
+                  store_id: match.store.id,
+                  store_name: match.store.name,
+                  store_city: match.store.city,
+                  store_phone: match.store.phone || match.store.whatsapp || null,
+                });
+                updated += 1;
+              }
+              Alert.alert('Backfill done', `Updated: ${updated}, Skipped: ${skipped}`);
+            } catch (error: any) {
+              console.error('Backfill error:', error);
+              Alert.alert('Error', error?.message || 'Backfill failed.');
+            }
+          },
+        },
+      ],
+    );
+  };
+
   return { 
     status, 
     orders, 
@@ -547,6 +616,7 @@ export const useOrdersController = () => {
     handleCancelOrder,
     viewRef,
     handleSaveReceipt,
-    handlePrintBill
+    handlePrintBill,
+    handleBackfillStoreIds
   };
 };

@@ -4,7 +4,7 @@ import { launchImageLibrary } from 'react-native-image-picker';
 import { firebaseDb } from '../../../services/firebase';
 import { uploadImageToCloudinary } from '../../../services/cloudinary';
 import { useCategories } from '../../../hooks/useCategories';
-import { CategoryDef } from '../../../services/categories';
+import { CategoryDef, isCategoryHidden, CORE_CATEGORY_IDS } from '../../../services/categories';
 
 /**
  * CategoriesScreen controller — Firestore `settings/categories` manage karta
@@ -145,6 +145,7 @@ export const useCategoriesController = () => {
           name: trimmed,
           image_url: uploadedUrl ?? (mode.editingId ? existing?.image_url : undefined),
           subcategories: existing?.subcategories ?? [],
+          hidden: existing?.hidden,
         };
         const next = mode.editingId
           ? list.map(c => (c.id === id ? entry : c))
@@ -235,6 +236,15 @@ export const useCategoriesController = () => {
         ? 'Edit Subcategory'
         : 'Add Subcategory';
 
+  const handleToggleHide = async (c: CategoryDef) => {
+    const flipped = categories.map(x =>
+      x.id === c.id
+        ? { ...x, hidden: !isCategoryHidden(x) }
+        : x,
+    );
+    await persist(flipped);
+  };
+
   return {
     categories,
     loading,
@@ -253,5 +263,6 @@ export const useCategoriesController = () => {
     handleSave,
     handleDeleteMain,
     handleDeleteSub,
+    handleToggleHide,
   };
 };

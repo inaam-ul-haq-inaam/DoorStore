@@ -10,6 +10,7 @@ import { normalizePhone } from '../../../utils/phoneUtils';
 import { notifyStaffOfNewOrder } from '../../../services/orderNotification';
 import { resolveDelivery } from '../../../services/deliveryRouting';
 import { saveLastStoreId } from '../../../services/lastStore';
+import { buildOrderSections, orderCategories } from '../../../constants/orderFlow';
 import { getStore, Store } from '../../../services/stores';
 import { GEOAPIFY_API_KEY } from '@env';
 import { Alert, PermissionsAndroid, Platform } from 'react-native';
@@ -43,11 +44,38 @@ export const useCheckoutController = () => {
   const [isBillModalVisible, setBillModalVisible] = useState(false);
   const [fetchingGps, setFetchingGps] = useState(false);
   const [isMapModalVisible, setMapModalVisible] = useState(false);
+  const [selectedCityId, setSelectedCityId] = useState<string | null>(null);
 
   const grandTotal = subTotal + deliveryFee;
 
   const { profile } = useCustomerProfileCache();
   const { userProfile } = useAuth();
+
+  // Buyer ka selected city — order routing ko is city tak lock karne ke liye.
+  useEffect(() => {
+    let cancelled = false;
+    AsyncStorage.getItem('@selected_city_id')
+      .then((id) => {
+        if (!cancelled) setSelectedCityId(id);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Buyer ka selected city — order routing ko is city tak lock karne ke liye.
+  useEffect(() => {
+    let cancelled = false;
+    AsyncStorage.getItem('@selected_city_id')
+      .then((id) => {
+        if (!cancelled) setSelectedCityId(id);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     if (profile.fullName) setFullName(profile.fullName);
@@ -64,16 +92,39 @@ export const useCheckoutController = () => {
   // Cart ne store resolve kar liya tha — cached doc se stamping ke liye utha lo.
   useEffect(() => {
     const storeId = route.params?.storeId;
-    if (!storeId) return;
+    if (storeId) {
+      let cancelled = false;
+      getStore(storeId).then((resolved) => {
+        if (cancelled || !resolved) return;
+        setStore(resolved);
+        void saveLastStoreId(resolved.id);
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    // Cart se store nahi aya — buyer ka selected city store use karo, taake
+    // city selection ka effect order routing par bhi pade.
     let cancelled = false;
-    getStore(storeId).then((resolved) => {
-      if (cancelled || !resolved) return;
-      setStore(resolved);
-      void saveLastStoreId(resolved.id);
-    });
+    AsyncStorage.getItem('@selected_city_id')
+      .then((cityId) => {
+        if (cancelled || !cityId) return;
+        return getStore(cityId);
+      })
+      .then((resolved) => {
+        if (cancelled || !resolved) return;
+        setStore(resolved);
+        void saveLastStoreId(resolved.id);
+        // Delivery coords missing hon to selected city store ka location prefill.
+        setDeliveryLat((prev) => (prev === null ? resolved.latitude : prev));
+        setDeliveryLng((prev) => (prev === null ? resolved.longitude : prev));
+      })
+      .catch(() => {});
     return () => {
       cancelled = true;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [route.params?.storeId]);
 
   /**
@@ -93,6 +144,24 @@ export const useCheckoutController = () => {
       const resolution = await resolveDelivery(lat, lng);
 
       if (resolution.status === 'ok') {
+        // Selected city lock: address dusre city ka store resolve kare to order
+        // block karo, warna selected city admin ko order nahi jayega.
+        if (
+          selectedCityId &&
+          resolution.store &&
+          resolution.store.id !== selectedCityId
+        ) {
+          setStore(null);
+          setLegacyMode(false);
+          setDeliveryFee(0);
+          setDeliveryFeePending(false);
+          const msg = `Aap ka selected city "${selectedCityId}" hai, magar ye address "${resolution.store.city}" store ka hai. City change karo ya selected city ka address choose karo.`;
+          setServiceError(msg);
+          Alert.alert('City Mismatch', msg);
+          setRecalculating(false);
+          return;
+        }
+
         setDistance(resolution.distanceKm);
         setDeliveryFee(resolution.deliveryFee);
         setDeliveryFeePending(false);
@@ -146,7 +215,7 @@ export const useCheckoutController = () => {
     } finally {
       setRecalculating(false);
     }
-  }, []);
+  }, [selectedCityId]);
 
   const handleAddressTextChange = (text: string) => {
     setAddress(text);
@@ -338,7 +407,56 @@ export const useCheckoutController = () => {
     setIsSubmitting(true);
 
     try {
-      await AsyncStorage.setItem('@customer_profile', JSON.stringify({ fullName: fullName.trim(), address: address.trim() }));
+      // Selected city lock: agar store missing ho to selected city store load karo.
+      let effectiveStore = store;
+      if (selectedCityId && !effectiveStore) {
+        try {
+          effectiveStore = await getStore(selectedCityId);
+          if (effectiveStore) {
+            setStore(effectiveStore);
+            void saveLastStoreId(effectiveStore.id);
+          }
+        } catch {
+          effectiveStore = null;
+        }
+      }
+
+      // Selected city set hai magar store resolve nahi hua — order block.
+      if (selectedCityId && !effectiveStore && !legacyMode) {
+        setBillModalVisible(false);
+        setIsSubmitting(false);
+        Alert.alert('Address Selection Required', 'Please select your delivery address again so we can route your order to the right store.');
+        return;
+      }
+
+      // Selected city ke against mismatch ho to order block.
+      if (selectedCityId && effectiveStore && effectiveStore.id !== selectedCityId) {
+        setBillModalVisible(false);
+        setIsSubmitting(false);
+        Alert.alert('City Mismatch', 'Selected city aur delivery address ka store match nahi kar raha. City change karo ya selected city ka address choose karo.');
+        return;
+      }
+
+      // Profile cache ko merge karke update karo (dusre keys na udayein) aur
+      // address Firestore `users/{uid}.address` mein bhi bhejo — admin app ka
+      // UserDetails screen wahi parhta hai.
+      try {
+        const stored = await AsyncStorage.getItem('@customer_profile');
+        const cached = stored ? JSON.parse(stored) : {};
+        cached.fullName = fullName.trim();
+        cached.address = address.trim();
+        await AsyncStorage.setItem('@customer_profile', JSON.stringify(cached));
+      } catch (e) {
+        console.log('Error saving customer profile', e);
+      }
+      try {
+        await firebaseDb.collection('users').doc(user.uid).set(
+          { address: address.trim() },
+          { merge: true },
+        );
+      } catch (e) {
+        console.log('Error saving address to user profile', e);
+      }
 
       const orderData = {
         customer_id: user.uid,
@@ -355,15 +473,21 @@ export const useCheckoutController = () => {
         status: 'incoming',
         created_at: new Date().toISOString(),
         payment_method: 'COD',
+        // Order Manager flow (Phase 1): order pehle manager ke paas jata hai,
+        // seller ko direct nahi. Sections batate hain kaunsa hissa kis
+        // category (Sabzi / Fruit / Gosht) ka hai.
+        payment_type: 'cod' as const,
+        order_categories: orderCategories(cartItems),
+        order_sections: buildOrderSections(cartItems),
         is_rated: false,
         // Order routing: kis store/city ka order hai (Step 5+ admin scoping
         // aur Step 6 per-store notifications isi par depend karte hain).
-        ...(store
+        ...(effectiveStore
           ? {
-              store_id: store.id,
-              store_name: store.name,
-              store_city: store.city,
-              store_phone: store.phone || store.whatsapp || null,
+              store_id: effectiveStore.id,
+              store_name: effectiveStore.name,
+              store_city: effectiveStore.city,
+              store_phone: effectiveStore.phone || effectiveStore.whatsapp || null,
             }
           : {}),
       };
@@ -397,7 +521,7 @@ export const useCheckoutController = () => {
       // Order save ho chuka — sirf USI store ke staff (admin/shopkeeper)
       // devices ko push bhejo (DoorStore backend via Vercel). Fire-and-forget:
       // notification network delay order success screen ko block nahi karega.
-      notifyStaffOfNewOrder(newOrderRef.id, store?.id);
+      notifyStaffOfNewOrder(newOrderRef.id, effectiveStore?.id);
 
       clearCart();
       setBillModalVisible(false);

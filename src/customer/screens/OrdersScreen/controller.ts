@@ -1,6 +1,7 @@
 import { useState, useRef } from 'react';
 import { firebaseDb, firebaseAuth } from '../../../services/firebase';
 import { useOrdersFetch } from '../../../hooks/useOrdersFetch';
+import { canCancelOrder, orderStage } from '../../../constants/orderFlow';
 import { Alert, Platform, PermissionsAndroid } from 'react-native';
 import { captureRef } from 'react-native-view-shot';
 import { CameraRoll } from '@react-native-camera-roll/camera-roll';
@@ -9,7 +10,18 @@ export interface Order {
   id: string;
   customer_id: string;
   customer_name: string;
-  status: 'incoming' | 'pending' | 'on_delivery' | 'completed' | 'cancelled';
+  status:
+    | 'incoming'
+    | 'pending'
+    | 'accepted'
+    | 'rejected'
+    | 'forwarded'
+    | 'ready'
+    | 'rider_assigned'
+    | 'picked'
+    | 'on_delivery'
+    | 'completed'
+    | 'cancelled';
   total_amount: number;
   created_at: string;
   items: any[];
@@ -48,12 +60,12 @@ export const useOrdersController = () => {
 
   const filteredOrders = orders.filter(order => {
     if (selectedTab === 'Active') {
-      return order.status === 'incoming' || order.status === 'pending' || order.status === 'on_delivery';
+      return orderStage(order.status) === 'active';
     }
     if (selectedTab === 'Delivered') {
-      return order.status === 'completed';
+      return orderStage(order.status) === 'delivered';
     }
-    return order.status === 'cancelled';
+    return orderStage(order.status) === 'cancelled';
   });
 
   const cancelOrder = async (order: Order) => {
@@ -74,7 +86,7 @@ export const useOrdersController = () => {
         if (latestOrder.customer_id !== user.uid) {
           throw new Error('You can only cancel your own orders.');
         }
-        if (latestOrder.status !== 'incoming' && latestOrder.status !== 'pending') {
+        if (!canCancelOrder(latestOrder.status)) {
           throw new Error('This order can no longer be cancelled.');
         }
 

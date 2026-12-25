@@ -14,6 +14,17 @@ export interface CategoryDef {
   name: string;
   image_url?: string;
   subcategories?: CategoryDef[];
+  /** Admin se hide kiya hua. Undefined = default rule (core categories visible, baqi hidden). */
+  hidden?: boolean;
+}
+
+/** Filhal buyer app mein sirf ye 3 categories dikhengi. */
+export const CORE_CATEGORY_IDS = ['vegetables', 'meat', 'fruits'];
+
+/** Category hidden hai ya nahi — admin toggle ya default rule. */
+export function isCategoryHidden(cat: CategoryDef): boolean {
+  if (typeof cat.hidden === 'boolean') return cat.hidden;
+  return !CORE_CATEGORY_IDS.includes(cat.id);
 }
 
 export const DEFAULT_CATEGORIES: CategoryDef[] = [
@@ -127,6 +138,7 @@ function withImages(cats: CategoryDef[]): CategoryDef[] {
   return cats.map(c => ({
     ...c,
     image_url: c.image_url || FALLBACK_IMAGES[c.id],
+    hidden: c.hidden,
     subcategories: (c.subcategories ?? []).map(s => ({
       ...s,
       image_url: s.image_url || FALLBACK_IMAGES[s.id],
@@ -157,6 +169,7 @@ export function subscribeToCategories(
               id: typeof c?.id === 'string' ? c.id : `cat_${i + 1}`,
               name: typeof c?.name === 'string' ? c.name : `Category ${i + 1}`,
               image_url: typeof c?.image_url === 'string' ? c.image_url : undefined,
+              hidden: typeof c?.hidden === 'boolean' ? c.hidden : undefined,
               subcategories: Array.isArray(c?.subcategories)
                 ? c.subcategories
                     .filter((s: any) => s && typeof s.name === 'string')

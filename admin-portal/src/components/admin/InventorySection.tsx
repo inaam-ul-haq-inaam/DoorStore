@@ -528,7 +528,7 @@ const InventorySection: React.FC<{ userRole: string | null }> = ({ userRole }) =
               margin="normal"
               value={subsForForm.some((s) => s.name === form.subcategory) ? form.subcategory : ''}
               onChange={(e) => setForm({ ...form, subcategory: e.target.value })}
-              helperText={`${form.category} ki subcategory (optional)`}
+              helperText={`Subcategory of ${form.category} (optional)`}
             >
               <MenuItem value="">— None —</MenuItem>
               {subsForForm.map((s) => (

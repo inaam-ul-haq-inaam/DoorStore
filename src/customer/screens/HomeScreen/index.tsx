@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, FlatList, StatusBar, Image, TextInput, TouchableOpacity, Animated, Easing, Modal, StyleSheet, ScrollView, Dimensions, KeyboardAvoidingView, Platform, useWindowDimensions, Linking, Alert } from 'react-native';
+import { View, Text, FlatList, StatusBar, Image, TextInput, TouchableOpacity, Animated, Easing, Modal, StyleSheet, ScrollView, Dimensions, KeyboardAvoidingView, Platform, useWindowDimensions, Linking, Alert, ActivityIndicator } from 'react-native';
 import Icon from 'react-native-vector-icons/Ionicons';
 import { useHomeController, Product } from './controller';
 import { styles } from './styles';
@@ -63,7 +63,6 @@ export const HomeScreen = () => {
     activeCategory,
     searchQuery,
     setSearchQuery,
-    handleLogout,
     unratedOrder,
     isRatingModalVisible,
     rating,
@@ -76,6 +75,13 @@ export const HomeScreen = () => {
     shopPhoneNumber,
     fetchingGpsLocation,
     handleUseGpsLocation,
+    cityStores,
+    isCityPickerVisible,
+    savingCity,
+    selectedCityId,
+    handleSelectCity,
+    openCityPicker,
+    setCityPickerVisible,
   } = useHomeController();
   const { userProfile } = useAuth();
   const insets = useSafeAreaInsets();
@@ -107,7 +113,7 @@ export const HomeScreen = () => {
       () => { if (!cancelled) setProductImageSize(null); },
     );
     return () => { cancelled = true; };
-  }, [selectedProduct?.id]);
+  }, [selectedProduct?.id, selectedProduct?.image]);
 
   const maxImageWidth = Math.min(Dimensions.get('window').width - 96, 280);
   let productImageDisplay = { width: 170, height: 170 };
@@ -169,20 +175,21 @@ export const HomeScreen = () => {
 
         <View style={styles.headerTopRow}>
           <View style={styles.profileSection}>
-            <View style={{ marginRight: 8 }}>
-              <Avatar name={userProfile?.full_name || 'Guest'} size="small" />
-            </View>
+            <Avatar name={userProfile?.full_name || 'Guest'} size="small" />
             <View style={styles.greetingContainer}>
-              <Text style={styles.greetingText}>
+              <Text style={styles.greetingText} numberOfLines={1}>
                 {userProfile?.full_name ? `Hi, ${userProfile.full_name.split(' ')[0]}` : 'Hi, Guest'}
               </Text>
-              <TouchableOpacity style={styles.locationRow} onPress={openLocationModal}>
-                <Icon name="location" size={12} color={colors.primaryLight} />
-                <Text style={styles.locationText} numberOfLines={1}> {userLocation}</Text>
-                <Icon name="chevron-down" size={12} color={colors.primaryLight} style={{ marginLeft: 4 }} />
-              </TouchableOpacity>
+              <Text style={styles.greetingSubtitle} numberOfLines={1}>Door Store</Text>
             </View>
           </View>
+
+          <TouchableOpacity style={styles.cityButton} onPress={openCityPicker}>
+            <Icon name="location" size={14} color={colors.surface} />
+            <Text style={styles.cityButtonText} numberOfLines={1}>
+              {cityStores.find((s) => s.id === selectedCityId)?.city || 'Select City'}
+            </Text>
+          </TouchableOpacity>
 
           <View style={{ flexDirection: 'row', alignItems: 'center' }}>
             <TouchableOpacity style={styles.bellButton} onPress={() => navigation.navigate('CustomerChat')}>
@@ -512,6 +519,39 @@ export const HomeScreen = () => {
             </View>
           </View>
         </KeyboardAvoidingView>
+      </Modal>
+
+      <Modal visible={isCityPickerVisible} transparent animationType="fade" onRequestClose={() => { if (selectedCityId) setCityPickerVisible(false); }}>
+        <View style={modalStyles.centerOverlay}>
+          <View style={modalStyles.centerSheet}>
+            <Text style={modalStyles.locationModalTitle}>Select Your City</Text>
+            <Text style={modalStyles.locationModalSub}>Admin ne jo cities add ki hain, unme se apna city chunein.</Text>
+            {cityStores.length === 0 ? (
+              <Text style={modalStyles.locationModalSub}>No cities available yet.</Text>
+            ) : (
+              cityStores.map((store) => {
+                const selected = selectedCityId === store.id;
+                return (
+                  <TouchableOpacity
+                    key={store.id}
+                    style={[styles.cityOption, selected && styles.cityOptionSelected]}
+                    disabled={savingCity}
+                    onPress={() => handleSelectCity(store.id)}
+                  >
+                    <Text style={styles.cityOptionText}>{store.city || store.name}</Text>
+                    <Text style={styles.cityOptionSub}>{store.id}</Text>
+                    {savingCity && selected ? <ActivityIndicator size="small" color={colors.primaryDark} /> : null}
+                  </TouchableOpacity>
+                );
+              })
+            )}
+            {selectedCityId ? (
+              <TouchableOpacity style={modalStyles.locationCancelBtn} onPress={() => setCityPickerVisible(false)} disabled={savingCity}>
+                <Text style={modalStyles.locationCancelText}>Close</Text>
+              </TouchableOpacity>
+            ) : null}
+          </View>
+        </View>
       </Modal>
 
       {!isStoreOpen && (

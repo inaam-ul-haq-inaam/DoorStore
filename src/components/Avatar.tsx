@@ -4,13 +4,14 @@ import { View, Text, Image, StyleSheet } from 'react-native';
 interface AvatarProps {
   name?: string;
   imageUrl?: string;
-  size?: 'small' | 'medium' | 'large';
+  size?: 'tiny' | 'small' | 'medium' | 'large';
   backgroundColor?: string;
 }
 
 const AVATAR_COLORS = ['#024036', '#2563EB', '#7C3AED', '#DB2777', '#EA580C'];
 
 const SIZE_MAP = {
+  tiny: { container: 34, fontSize: 12 },
   small: { container: 32, fontSize: 14 },
   medium: { container: 52, fontSize: 18 },
   large: { container: 90, fontSize: 32 },
