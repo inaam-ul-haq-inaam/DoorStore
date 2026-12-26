@@ -19,20 +19,25 @@ export const useCompleteProfileController = () => {
     setLoading(true);
     setError('');
     try {
-      // Build data without any undefined values — Firestore rejects
-      // `undefined` with "Unsupported field value: undefined".
-      // user.phoneNumber is null with email/password auth, so omit the
-      // phone key entirely to avoid overwriting the phone saved at registration.
+      const userRef = firebaseDb.collection('users').doc(user.uid);
+      const existing = await userRef.get();
+
+      // Existing doc ka role nahi chhedte — firestore rule role change block
+      // karta hai. Naye doc par hi role set hota hai.
       const profileData: Record<string, unknown> = {
         full_name: fullName.trim(),
-        role: 'buyer',
-        created_at: firestore.FieldValue.serverTimestamp(),
       };
+      // Phone auth me phoneNumber hota hai. Email/password auth me null hota
+      // hai, is liye phone key omit karte hain (undefined Firestore reject karta hai).
       if (user.phoneNumber) {
         profileData.phone = user.phoneNumber;
       }
+      if (!existing.exists()) {
+        profileData.role = 'buyer';
+        profileData.created_at = firestore.FieldValue.serverTimestamp();
+      }
 
-      await firebaseDb.collection('users').doc(user.uid).set(profileData, { merge: true });
+      await userRef.set(profileData, { merge: true });
 
       await refreshProfile();
     } catch (e: any) {
