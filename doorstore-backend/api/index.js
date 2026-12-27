@@ -202,9 +202,12 @@ app.post('/api/send-notification', async (req, res) => {
 
 /**
  * POST /api/admin-reset-shopkeeper-password
- * Admin portal calls this to change a shopkeeper's login password.
+ * Admin portal calls this to change a user's login password (forgot password
+ * flow). Allowed roles: shopkeeper, rider, buyer and manager. Admin passwords
+ * cannot be reset here.
+ * The path keeps its old name so existing portal builds keep working.
  * Auth: Authorization: Bearer <Firebase ID token of the signed-in admin>
- * Body: { "uid": "<shopkeeper user id>", "newPassword": "<6+ chars>" }
+ * Body: { "uid": "<user id>", "newPassword": "<6+ chars>" }
  * Response: { "success": true, "ok": true }
  */
 app.post('/api/admin-reset-shopkeeper-password', async (req, res) => {
@@ -233,14 +236,14 @@ app.post('/api/admin-reset-shopkeeper-password', async (req, res) => {
     if (callerRole !== 'admin') {
       return res
         .status(403)
-        .json({ success: false, error: 'Only an admin can reset a shopkeeper password.' });
+        .json({ success: false, error: 'Only an admin can reset a password.' });
     }
 
     const { uid, newPassword } = req.body || {};
     const targetUid = typeof uid === 'string' ? uid.trim() : '';
     const password = typeof newPassword === 'string' ? newPassword : '';
     if (!targetUid) {
-      return res.status(400).json({ success: false, error: 'Shopkeeper account not found.' });
+      return res.status(400).json({ success: false, error: 'Account not found.' });
     }
     if (password.length < 6) {
       return res
@@ -249,8 +252,12 @@ app.post('/api/admin-reset-shopkeeper-password', async (req, res) => {
     }
 
     const targetSnap = await db.collection('users').doc(targetUid).get();
-    if (!targetSnap.exists || (targetSnap.data() || {}).role !== 'shopkeeper') {
-      return res.status(403).json({ success: false, error: 'This account is not a shopkeeper.' });
+    const RESETTABLE_ROLES = ['shopkeeper', 'rider', 'buyer', 'manager'];
+    const targetRole = targetSnap.exists ? (targetSnap.data() || {}).role ?? 'buyer' : null;
+    if (!RESETTABLE_ROLES.includes(targetRole)) {
+      return res
+        .status(403)
+        .json({ success: false, error: 'This account password cannot be reset here.' });
     }
 
     try {
@@ -258,7 +265,7 @@ app.post('/api/admin-reset-shopkeeper-password', async (req, res) => {
     } catch (updateError) {
       console.error('[admin-reset-shopkeeper-password] update failed:', updateError);
       if (updateError && updateError.code === 'auth/user-not-found') {
-        return res.status(404).json({ success: false, error: 'Shopkeeper login was not found.' });
+        return res.status(404).json({ success: false, error: 'This login was not found.' });
       }
       return res
         .status(500)
@@ -266,7 +273,7 @@ app.post('/api/admin-reset-shopkeeper-password', async (req, res) => {
     }
 
     await targetSnap.ref.update({ password_reset_at: new Date().toISOString() });
-    console.log('[admin-reset-shopkeeper-password] password reset for uid', targetUid);
+    console.log('[admin-reset-shopkeeper-password] password reset for', targetRole, 'uid', targetUid);
     return res.json({ success: true, ok: true });
   } catch (error) {
     console.error('[admin-reset-shopkeeper-password] failed:', error);

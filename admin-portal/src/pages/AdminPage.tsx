@@ -29,6 +29,7 @@ import DeliverySection from '@/components/admin/DeliverySection';
 import MessagesSection from '@/components/admin/MessagesSection';
 import SellersSection from '@/components/admin/SellersSection';
 import ShopkeeperPanel from '@/components/admin/ShopkeeperPanel';
+import ResetRequestsSection from '@/components/admin/ResetRequestsSection';
 import {
   requestNotificationPermission,
   showNewOrderAlert,
@@ -46,6 +47,7 @@ const TABS = [
   { key: 'delivery', label: 'Delivery' },
   { key: 'messages', label: 'Messages' },
   { key: 'sellers', label: 'Shopkeepers' },
+  { key: 'resetRequests', label: 'Reset Requests' },
 ];
 
 /**
@@ -177,6 +179,8 @@ const AdminPage: React.FC = () => {
         return <MessagesSection />;
       case 'sellers':
         return <SellersSection />;
+      case 'resetRequests':
+        return <ResetRequestsSection />;
       default:
         return null;
     }

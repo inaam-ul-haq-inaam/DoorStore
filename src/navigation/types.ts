@@ -52,6 +52,7 @@ export type AuthStackParamList = {
   Login: undefined;
   Register: undefined;
   CompleteProfile: undefined;
+  ForgotPassword: undefined;
   Otp: { phone: string; confirmation: FirebaseAuthTypes.ConfirmationResult };
 };
 

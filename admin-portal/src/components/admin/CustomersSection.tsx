@@ -37,10 +37,14 @@ import {
   TableContainer,
   Tabs,
   Tab,
+  Alert,
+  TextField,
 } from '@mui/material';
 import Shield from '@mui/icons-material/Shield';
 import LocationOn from '@mui/icons-material/LocationOn';
+import Key from '@mui/icons-material/Key';
 import { rs, fmtDate } from '@/utils/format';
+import { passwordIssue, resetRiderPassword } from '@/services/sellers';
 
 interface UserDoc {
   id: string;
@@ -107,6 +111,12 @@ const CustomersSection: React.FC<{ userRole: string | null }> = ({ userRole }) =
   const [cityUser, setCityUser] = useState<UserDoc | null>(null);
   const [cityValue, setCityValue] = useState<string>('');
   const [savingCity, setSavingCity] = useState(false);
+
+  // Reset rider password dialog
+  const [resetUser, setResetUser] = useState<UserDoc | null>(null);
+  const [resetPw, setResetPw] = useState('');
+  const [resetBusy, setResetBusy] = useState(false);
+  const [resetError, setResetError] = useState<string | null>(null);
 
   useEffect(() => {
     const unsub = onSnapshot(
@@ -281,6 +291,38 @@ const CustomersSection: React.FC<{ userRole: string | null }> = ({ userRole }) =
     }
   };
 
+  const openResetDialog = (u: UserDoc) => {
+    setResetUser(u);
+    setResetPw('');
+    setResetError(null);
+  };
+
+  const closeResetDialog = () => {
+    if (!resetBusy) setResetUser(null);
+  };
+
+  const saveReset = async () => {
+    if (!resetUser) return;
+    const issue = passwordIssue(resetPw);
+    if (issue) {
+      setResetError(issue);
+      return;
+    }
+    setResetBusy(true);
+    setResetError(null);
+    try {
+      await resetRiderPassword(resetUser.id, resetPw);
+      alert(
+        `Password reset for ${resetUser.full_name ?? resetUser.phone ?? 'rider'}. Give the new password to the rider.`
+      );
+      setResetUser(null);
+    } catch (e: any) {
+      setResetError(String(e?.message ?? 'Password could not be changed. Try again.'));
+    } finally {
+      setResetBusy(false);
+    }
+  };
+
   const canManage = (u: UserDoc) =>
     userRole === 'admin' && u.id !== auth.currentUser?.uid;
 
@@ -406,6 +448,16 @@ const CustomersSection: React.FC<{ userRole: string | null }> = ({ userRole }) =
                           title="Change city"
                         >
                           <LocationOn fontSize="small" />
+                        </IconButton>
+                      )}
+                      {u.role === 'rider' && (
+                        <IconButton
+                          size="small"
+                          color="default"
+                          onClick={() => openResetDialog(u)}
+                          title="Reset password"
+                        >
+                          <Key fontSize="small" />
                         </IconButton>
                       )}
                     </>
@@ -551,6 +603,44 @@ const CustomersSection: React.FC<{ userRole: string | null }> = ({ userRole }) =
           </Button>
           <Button variant="contained" onClick={confirmCity} disabled={savingCity || !cityValue}>
             {savingCity ? 'Saving…' : 'Save'}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* Reset rider password dialog */}
+      <Dialog open={!!resetUser} onClose={closeResetDialog} maxWidth="xs" fullWidth>
+        <DialogTitle>Reset Rider Password</DialogTitle>
+        <DialogContent dividers>
+          {resetError && (
+            <Alert severity="error" sx={{ mb: 2 }}>
+              {resetError}
+            </Alert>
+          )}
+          {resetUser && (
+            <Typography variant="body2" sx={{ mb: 1.5 }}>
+              {resetUser.full_name ?? 'Rider'} ({resetUser.phone ?? resetUser.email ?? '-'})
+            </Typography>
+          )}
+          <TextField
+            autoFocus
+            fullWidth
+            margin="normal"
+            label="New password"
+            type="text"
+            value={resetPw}
+            onChange={(e) => setResetPw(e.target.value)}
+            helperText="At least 6 characters. Give this password to the rider."
+          />
+          <Alert severity="info" sx={{ mt: 1 }}>
+            The rider logs in with the same phone number and this new password.
+          </Alert>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={closeResetDialog} disabled={resetBusy}>
+            Cancel
+          </Button>
+          <Button variant="contained" onClick={saveReset} disabled={resetBusy}>
+            {resetBusy ? 'Saving…' : 'Reset Password'}
           </Button>
         </DialogActions>
       </Dialog>

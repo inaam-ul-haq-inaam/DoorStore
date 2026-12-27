@@ -106,12 +106,12 @@ export async function createSellerLogin(phone: string, password: string): Promis
 }
 
 /**
- * Admin kisi shopkeeper ka password reset karta hai.
+ * Admin kisi shopkeeper ya rider ka password reset karta hai.
  * Vercel backend (doorstore-backend) ka endpoint call hota hai — Firebase
  * Blaze plan ki zaroorat nahi. Admin ka Firebase ID token bheja jata hai;
  * backend role check karke password badalta hai.
  */
-export async function resetShopkeeperPassword(uid: string, newPassword: string): Promise<void> {
+async function resetUserPassword(uid: string, newPassword: string): Promise<void> {
   const issue = passwordIssue(newPassword);
   if (issue) throw new Error(issue);
   const user = getAuth(getApp()).currentUser;
@@ -136,4 +136,17 @@ export async function resetShopkeeperPassword(uid: string, newPassword: string):
   if (!response.ok || !data?.success) {
     throw new Error(String(data?.error || 'Password could not be changed. Try again.'));
   }
+}
+
+export function resetShopkeeperPassword(uid: string, newPassword: string): Promise<void> {
+  return resetUserPassword(uid, newPassword);
+}
+
+export function resetRiderPassword(uid: string, newPassword: string): Promise<void> {
+  return resetUserPassword(uid, newPassword);
+}
+
+/** Forgot-password requests: rider, shopkeeper, buyer ya manager ka reset. */
+export function resetAccountPassword(uid: string, newPassword: string): Promise<void> {
+  return resetUserPassword(uid, newPassword);
 }

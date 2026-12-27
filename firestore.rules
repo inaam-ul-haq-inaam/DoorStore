@@ -246,6 +246,50 @@ service cloud.firestore {
     }
 
     // ============================================
+    // password_reset_requests — app se "Forgot password" request
+    // Doc id = phone digits without "+" (e.g. 923020548644). Is liye ek phone
+    // ke liye ek hi doc hota hai.
+    // - Login ke bina user sirf apne doc ko padh sakta hai (get), list nahi.
+    // - Naya doc sirf pehli request par banta hai (attempts 1, status pending).
+    // - Re-request sirf tab jab purani request done ho. Ek ghante me max 3
+    //   requests; uske baad naya window (window_start + 1 hour) par hi allowed.
+    // - Password reset / done update sirf admin karta hai.
+    // ============================================
+    match /password_reset_requests/{requestId} {
+      allow get: if true;
+      allow list, delete: if isAdmin();
+
+      allow create: if request.resource.data.keys().hasOnly([
+            'phone', 'status', 'attempts', 'window_start', 'created_at'
+          ])
+        && request.resource.data.phone is string
+        && request.resource.data.phone.matches('^\\+92[0-9]{10}$')
+        && request.resource.data.phone == '+' + requestId
+        && request.resource.data.status == 'pending'
+        && request.resource.data.attempts == 1
+        && request.resource.data.window_start == request.time
+        && request.resource.data.created_at == request.time;
+
+      allow update: if resource.data.status == 'done'
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['status', 'attempts', 'window_start', 'created_at'])
+        && request.resource.data.status == 'pending'
+        && request.resource.data.created_at == request.time
+        && (
+          (request.time < resource.data.window_start + duration.value(1, 'h')
+            && resource.data.attempts < 3
+            && request.resource.data.attempts == resource.data.attempts + 1
+            && request.resource.data.window_start == resource.data.window_start)
+          ||
+          (request.time >= resource.data.window_start + duration.value(1, 'h')
+            && request.resource.data.attempts == 1
+            && request.resource.data.window_start == request.time)
+        );
+
+      allow read, update: if isAdmin();
+    }
+
+    // ============================================
     // riders — rider profiles (Order Manager Riders tab)
     // ============================================
     match /riders/{riderId} {

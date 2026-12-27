@@ -158,6 +158,13 @@ export const LoginScreen = () => {
             </TouchableOpacity>
           </View>
 
+          <TouchableOpacity
+            style={styles.forgotLink}
+            onPress={() => navigation.navigate('ForgotPassword')}
+          >
+            <Text style={styles.forgotLinkText}>Forgot password?</Text>
+          </TouchableOpacity>
+
           {/* Login Button */}
           <TouchableOpacity
             style={[styles.primaryButton, !isFormValid && styles.primaryButtonDisabled]}
@@ -413,6 +420,16 @@ const styles = StyleSheet.create({
     opacity: 0.5,
   },
   buttonText: { color: '#FFF', fontSize: 16, fontWeight: 'bold' },
+  forgotLink: {
+    alignSelf: 'flex-end',
+    marginTop: -12,
+    marginBottom: 16,
+  },
+  forgotLinkText: {
+    color: colors.primaryDark,
+    fontWeight: '600',
+    fontSize: 14,
+  },
   registerContainer: {
     flexDirection: 'row',
     justifyContent: 'center',
