@@ -41,7 +41,7 @@ export const useForgotPasswordController = () => {
       const ref = firebaseDb.collection('password_reset_requests').doc(digits);
       const snap = await ref.get();
 
-      if (!snap.exists) {
+      if (!snap.exists()) {
         await ref.set({
           phone: `+${digits}`,
           status: 'pending',
